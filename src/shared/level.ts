@@ -51,7 +51,7 @@ export function makeLevel(day: number): Level {
     tries++;
     // bias rivals toward a side edge so a good hit can push them off
     const side = rng() < 0.5;
-    const off = rng() * 70;
+    const off = 25 + rng() * 60; // not hugging the edge, or your pen follows it off
     const p = {
       x: side ? minX + off : maxX - off,
       y: minY + 60 + rng() * (maxY - minY - 60),

@@ -98,9 +98,10 @@ export class Play extends Phaser.Scene {
       frictionAir: 0.022, // playtest 12 Nov: 0.04 felt weak
       friction: 0.05,
       frictionStatic: 0.05,
-      restitution: 0.6,
-      // rivals lighter so a clean hit sends them further
-      density: spec.owner === 'me' ? 0.002 : 0.0012,
+      // equal weight + bouncier hit: striker hands its push to the rival and
+      // stops, instead of following it off the edge (playtest 12 Nov)
+      restitution: 0.75,
+      density: 0.002,
     });
     const gfx = this.add.graphics().setDepth(2);
     const color = spec.owner === 'me' ? 0x1b3a8c : 0xb3261e;
