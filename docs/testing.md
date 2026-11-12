@@ -1,0 +1,24 @@
+# Testing
+
+Proposed 2026-11-12. Seams below wait for a yes before any test is written.
+
+## Proposed seams
+
+| Seam | What it catches | What it misses |
+|---|---|---|
+| `src/shared/level.ts` `makeLevel(day)` | Same day gives a different desk; pieces placed off the page or overlapping; generator hangs | Whether the desk is fun or winnable |
+| `src/shared/rules.ts` `judge()` and `isOnBook()` | Wrong win or loss, for example winning when your own pen also fell | Physics bugs that put pieces in the wrong place |
+| Solver script (`tools/solver`, later) | Days that cannot be won with 3 flicks | Days that are winnable but no fun |
+| Server routes `/api/*` (later, with a fake Redis) | Double scoring, streak not counting up or not resetting, wrong day | Real Reddit and Redis behaviour |
+| By hand on phone and desktop | How the flick feels, layout, readability, speed | Anything not tried |
+
+## Floor
+- `npm run test:unit`, `npm run test:types` and `npm run lint` pass.
+- No new lint or type suppressions.
+- Every day in the next 30 is winnable by the solver (once it exists).
+- Test cases PF-01 to PF-12, LB-01 to LB-10 from the study page are checked by hand before submitting.
+
+## Commands
+- Unit: `npm run test:unit`
+- Types: `npm run test:types`
+- Lint: `npm run lint`
