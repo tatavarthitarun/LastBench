@@ -26,7 +26,7 @@ textbook page from a different country each day. Entry for Reddit's Daily Games 
 - Streaks and scores go in Redis, never localStorage (wiped on every app update).
 - Posting a comment is always its own button, never a side effect of play.
 - Textbook pages are written by us in each country's style. Never copy a real textbook.
-- A classroom ships only when its page has been checked by someone who went to school there.
+- Each classroom page is checked by Claude for language, money, units and textbook style (confidence noted per page), then shown to locals in that country's subreddit for feedback before submission.
 
 ## Traps
 - Template docs mention Express and tRPC; this repo actually uses Hono with plain routes.
