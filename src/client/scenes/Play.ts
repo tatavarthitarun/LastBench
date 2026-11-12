@@ -29,7 +29,7 @@ const MAX_FLICKS = 3;
 const GRAB_RADIUS = 46;
 const MAX_PULL = 110;
 const MIN_PULL = 10;
-const SPEED_PER_PX = 0.145; // matter px per step, per px of pull
+const SPEED_PER_PX = 0.165; // matter px per step, per px of pull (max ~18, keeps tunnelling away)
 const CALM_FRAMES = 10;
 const SAFETY_MS = 6000;
 const BLUE = 0x1b3a8c;
@@ -95,11 +95,12 @@ export class Play extends Phaser.Scene {
     const body = this.matter.add.rectangle(spec.x, spec.y, spec.w, spec.h, {
       chamfer: { radius: 5 },
       angle: spec.angle,
-      frictionAir: 0.04,
+      frictionAir: 0.022, // playtest 12 Nov: 0.04 felt weak
       friction: 0.05,
       frictionStatic: 0.05,
-      restitution: 0.5,
-      density: 0.002,
+      restitution: 0.6,
+      // rivals lighter so a clean hit sends them further
+      density: spec.owner === 'me' ? 0.002 : 0.0012,
     });
     const gfx = this.add.graphics().setDepth(2);
     const color = spec.owner === 'me' ? 0x1b3a8c : 0xb3261e;

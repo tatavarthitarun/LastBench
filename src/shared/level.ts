@@ -49,9 +49,12 @@ export function makeLevel(day: number): Level {
   let tries = 0;
   while (rivals.length < 2 && tries < MAX_TRIES) {
     tries++;
+    // bias rivals toward a side edge so a good hit can push them off
+    const side = rng() < 0.5;
+    const off = rng() * 70;
     const p = {
-      x: minX + rng() * (maxX - minX),
-      y: minY + rng() * (maxY - minY),
+      x: side ? minX + off : maxX - off,
+      y: minY + 60 + rng() * (maxY - minY - 60),
     };
     if (!farEnough(p, [mine, ...rivals])) continue;
     rivals.push(p);
