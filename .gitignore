@@ -1,0 +1,20 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+token.json
+credentials.json
+
+# LifeOS bridge and local agent state
+.lifeos
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+.idea/
+
+# build output
+dist/
+node_modules/
+*.tsbuildinfo
