@@ -7,6 +7,10 @@ import {
   type PieceSpec,
 } from '../../shared/level.ts';
 import { isOnBook, judge, type Outcome } from '../../shared/rules.ts';
+import { dayNumber } from '../../shared/day.ts';
+import type { Me, TodayResponse } from '../../shared/api.ts';
+import { fetchBoard, postResult, postShare } from '../net';
+import { TODAY_KEY } from './Boot';
 import {
   drawDesk,
   drawPage,
@@ -34,14 +38,21 @@ const CALM_FRAMES = 10;
 const SAFETY_MS = 6000;
 const BLUE = 0x1b3a8c;
 
-function getDay(): number {
+const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** A ?day=N override is for testing: it plays that day offline and never touches the server. */
+function dayOverride(): number | null {
   const q = new URLSearchParams(window.location.search).get('day');
-  if (q !== null) {
-    const n = Math.floor(Number(q));
-    if (Number.isFinite(n) && n >= 1) return n;
-  }
-  return Math.max(1, Math.floor(Date.now() / 86400000) - 20404);
+  if (q === null) return null;
+  const n = Math.floor(Number(q));
+  return Number.isFinite(n) && n >= 1 ? n : null;
 }
+
+type Button = {
+  setEnabled(on: boolean): void;
+  setLabel(label: string): void;
+  destroy(): void;
+};
 
 export class Play extends Phaser.Scene {
   private level!: Level;
@@ -55,6 +66,9 @@ export class Play extends Phaser.Scene {
   private calmFrames = 0;
   private flickAt = 0;
   private hintObjs: Phaser.GameObjects.GameObject[] = [];
+  private today: TodayResponse | null = null;
+  private online = false;
+  private boardOpen = false;
 
   constructor() {
     super('Play');
@@ -68,7 +82,14 @@ export class Play extends Phaser.Scene {
     this.calmFrames = 0;
     this.hintObjs = [];
 
-    this.level = makeLevel(getDay());
+    const override = dayOverride();
+    const reg: TodayResponse | null | undefined = this.registry.get(TODAY_KEY);
+    this.today = reg && override === null ? reg : null;
+    this.online = this.today !== null;
+    this.boardOpen = false;
+    this.level = makeLevel(
+      override ?? this.today?.day ?? dayNumber(Date.now())
+    );
     drawDesk(this);
     this.page = drawPage(this, this.level);
 
@@ -325,7 +346,7 @@ export class Play extends Phaser.Scene {
       (p) => p.spec.owner === 'rival' && p.onBook
     ).length;
     const cardW = 280;
-    const cardH = 330;
+    const cardH = this.online ? 410 : 330;
     const cx = WORLD_W / 2;
     const cy = WORLD_H / 2 - 10;
 
@@ -419,32 +440,188 @@ export class Play extends Phaser.Scene {
       )
     );
 
-    // yellow button, outside the rotated container so the hit area stays simple
-    const bw = 140;
-    const bh = 42;
-    const bx = cx;
-    const by = cy + cardH / 2 - 52;
-    const btn = this.add.graphics().setDepth(12);
-    btn.fillStyle(0x000000, 0.2);
-    btn.fillRoundedRect(bx - bw / 2 + 1, by - bh / 2 + 3, bw, bh, 10);
-    btn.fillStyle(0xf2d46b, 1);
-    btn.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 10);
-    txt(
-      this,
-      bx,
-      by,
+    // Buttons sit outside the rotated container so hit areas stay simple.
+    const bottom = cy + cardH / 2;
+    this.makeButton(
+      cx,
+      bottom - 44,
+      this.online ? 220 : 140,
+      38,
       'Play again',
-      16,
-      '#1c1c1c',
-      'system-ui, -apple-system, "Segoe UI", sans-serif',
-      true
-    )
+      12,
+      () => {
+        if (!this.boardOpen) this.scene.restart();
+      }
+    );
+    if (!this.online) return;
+
+    const streakText = txt(this, left, 52, '', 18, blue, HAND_FONT);
+    const note = txt(this, left, 80, '', 14, red, HAND_FONT);
+    note.setWordWrapWidth(cardW - 60);
+    card.add([streakText, note]);
+
+    const showMe = (me: Me) =>
+      streakText.setText(`Streak ${me.streak}, best ${me.best}`);
+
+    const share = this.makeButton(
+      cx - 62,
+      bottom - 92,
+      118,
+      38,
+      'Post my result',
+      12,
+      () => {
+        if (this.boardOpen) return;
+        share.setEnabled(false);
+        note.setText('');
+        void postShare().then((r) => {
+          if (r.ok) {
+            share.setLabel('Posted');
+          } else {
+            note.setText(r.message);
+            // already posted today stays disabled; other failures can be retried
+            if (r.message !== 'You already posted today')
+              share.setEnabled(true);
+            else share.setLabel('Posted');
+          }
+        });
+      }
+    );
+    share.setEnabled(false); // waits for the result to be saved
+
+    this.makeButton(cx + 62, bottom - 92, 118, 38, 'Board', 12, () => {
+      if (!this.boardOpen) this.openBoard();
+    });
+
+    const day = this.level.day;
+    void postResult(day, won).then((r) => {
+      if (r.ok) {
+        showMe(r.data.me);
+        share.setEnabled(true);
+      } else {
+        note.setText('Result not saved');
+      }
+    });
+  }
+
+  // ---------- buttons ----------
+
+  private makeButton(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+    depth: number,
+    onClick: () => void
+  ): Button {
+    const gfx = this.add.graphics().setDepth(depth);
+    const text = txt(this, x, y, label, 15, '#1c1c1c', SANS, true)
       .setOrigin(0.5)
-      .setDepth(13);
+      .setDepth(depth + 1);
     const zone = this.add
-      .zone(bx, by, bw, bh)
-      .setDepth(14)
+      .zone(x, y, w, h)
+      .setDepth(depth + 2)
       .setInteractive({ useHandCursor: true });
-    zone.on('pointerup', () => this.scene.restart());
+    let enabled = true;
+    const paint = () => {
+      gfx.clear();
+      gfx.fillStyle(0x000000, 0.2);
+      gfx.fillRoundedRect(x - w / 2 + 1, y - h / 2 + 3, w, h, 10);
+      gfx.fillStyle(enabled ? 0xf2d46b : 0xd8d2bd, 1);
+      gfx.fillRoundedRect(x - w / 2, y - h / 2, w, h, 10);
+      text.setAlpha(enabled ? 1 : 0.5);
+    };
+    paint();
+    zone.on('pointerup', () => {
+      if (enabled) onClick();
+    });
+    return {
+      setEnabled: (on) => {
+        enabled = on;
+        paint();
+      },
+      setLabel: (l) => text.setText(l),
+      destroy: () => {
+        gfx.destroy();
+        text.destroy();
+        zone.destroy();
+      },
+    };
+  }
+
+  // ---------- board ----------
+
+  private openBoard() {
+    this.boardOpen = true;
+    const objs: Phaser.GameObjects.GameObject[] = [];
+    const D = 20;
+    const pw = 300;
+    const ph = 420;
+    const cx = WORLD_W / 2;
+    const cy = WORLD_H / 2 - 10;
+    const blue = '#1b3a8c';
+
+    // the paper also swallows taps meant for the buttons underneath
+    const dim = this.add
+      .rectangle(cx, WORLD_H / 2, WORLD_W, WORLD_H, 0x000000, 0.35)
+      .setDepth(D)
+      .setInteractive();
+    const g = this.add.graphics().setDepth(D + 1);
+    g.fillStyle(0xfbfdf8, 1);
+    g.fillRoundedRect(cx - pw / 2, cy - ph / 2, pw, ph, 4);
+    g.lineStyle(1, 0x9db7dd, 0.8);
+    for (let ly = cy - ph / 2 + 62; ly < cy + ph / 2 - 60; ly += 28) {
+      g.beginPath();
+      g.moveTo(cx - pw / 2 + 6, ly);
+      g.lineTo(cx + pw / 2 - 6, ly);
+      g.strokePath();
+    }
+    objs.push(dim, g);
+
+    const left = cx - pw / 2 + 24;
+    const top = cy - ph / 2;
+    objs.push(
+      txt(this, left, top + 18, 'Top streaks', 22, blue, HAND_FONT).setDepth(
+        D + 2
+      )
+    );
+    const body = txt(this, left, top + 64, 'Loading...', 17, blue, HAND_FONT)
+      .setDepth(D + 2)
+      .setLineSpacing(8);
+    body.setWordWrapWidth(pw - 48);
+    objs.push(body);
+
+    const back = this.makeButton(
+      cx,
+      cy + ph / 2 - 34,
+      140,
+      38,
+      'Back',
+      D + 3,
+      () => {
+        for (const o of objs) o.destroy();
+        back.destroy();
+        this.boardOpen = false;
+      }
+    );
+
+    void fetchBoard().then((r) => {
+      if (!body.active) return;
+      if (!r.ok) {
+        body.setText(r.message);
+        return;
+      }
+      if (r.data.top.length === 0) {
+        body.setText('No streaks yet. Be the first.');
+        return;
+      }
+      const line = (row: { rank: number; name: string; streak: number }) =>
+        `${row.rank}. ${row.name.slice(0, 18)}  ${row.streak}`;
+      const lines = r.data.top.map(line);
+      if (r.data.me) lines.push('...', line(r.data.me));
+      body.setText(lines.join('\n'));
+      body.setColor(blue);
+    });
   }
 }
