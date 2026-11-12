@@ -221,15 +221,9 @@ export function drawPage(
   txt(scene, WORLD_W / 2, 24, room.place, 18, '#f6f3ea', HAND_FONT).setOrigin(
     0.5
   );
-  txt(
-    scene,
-    WORLD_W / 2,
-    48,
-    room.period,
-    15,
-    '#f6f3ea',
-    HAND_FONT
-  ).setOrigin(0.5);
+  txt(scene, WORLD_W / 2, 48, room.period, 15, '#f6f3ea', HAND_FONT).setOrigin(
+    0.5
+  );
 
   // Shadow and paper.
   const g = scene.add.graphics();

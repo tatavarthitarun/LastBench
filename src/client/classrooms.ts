@@ -41,6 +41,9 @@ export type Classroom = {
   /** Left and right figure in the lower half of the page. */
   figures: [FigureType, FigureType];
   doodle: DoodleType;
+  /** What this country calls the teacher, and the red line when she catches you. */
+  teacher: string;
+  caughtLine: string;
 };
 
 const SERIF = 'Georgia, "Times New Roman", serif';
@@ -71,6 +74,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['triangle', 'circle'],
     doodle: 'smiley',
+    teacher: 'Sir',
+    caughtLine: 'Caught by Sir!',
   },
   us: {
     id: 'us',
@@ -102,6 +107,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['rect', 'bars'],
     doodle: 'star',
+    teacher: 'the teacher',
+    caughtLine: 'Caught by the teacher!',
   },
   jp: {
     id: 'jp',
@@ -127,6 +134,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['rect', 'numberline'],
     doodle: 'cat',
+    teacher: 'sensei',
+    caughtLine: 'Caught by sensei!',
   },
   uk: {
     id: 'uk',
@@ -158,6 +167,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['triangle', 'circle'],
     doodle: 'flower',
+    teacher: 'Miss',
+    caughtLine: 'Caught by Miss!',
   },
   br: {
     id: 'br',
@@ -186,6 +197,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['rect', 'circle'],
     doodle: 'star',
+    teacher: 'the professora',
+    caughtLine: 'Caught by the professora!',
   },
   ng: {
     id: 'ng',
@@ -214,6 +227,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     },
     figures: ['bars', 'circle'],
     doodle: 'smiley',
+    teacher: 'Teacher',
+    caughtLine: 'Caught by Teacher!',
   },
   au: {
     id: 'au',
@@ -242,6 +257,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['numberline', 'circle'],
     doodle: 'cat',
+    teacher: 'Miss',
+    caughtLine: 'Caught by Miss!',
   },
 };
 

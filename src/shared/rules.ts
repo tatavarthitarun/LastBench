@@ -6,9 +6,12 @@ export type RuleState = {
   myOnBook: boolean;
   rivalsOnBook: number;
   flicksLeft: number;
+  /** The teacher saw you flick while her shadow was on the page. */
+  caught: boolean;
 };
 
 export function judge(state: RuleState): Outcome {
+  if (state.caught) return 'lost';
   if (!state.myOnBook) return 'lost';
   if (state.rivalsOnBook === 0) return 'won';
   if (state.flicksLeft === 0) return 'lost';

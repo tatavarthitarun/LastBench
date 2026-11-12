@@ -8,6 +8,12 @@ import {
 } from '../../shared/level.ts';
 import { isOnBook, judge, type Outcome } from '../../shared/rules.ts';
 import { dayNumber } from '../../shared/day.ts';
+import {
+  phaseAt,
+  teacherSchedule,
+  type Pass,
+  type Phase,
+} from '../../shared/teacher.ts';
 import { pickClassroom, type Classroom } from '../classrooms.ts';
 import type { Me, TodayResponse } from '../../shared/api.ts';
 import { fetchBoard, postResult, postShare } from '../net';
@@ -49,6 +55,29 @@ function dayOverride(): number | null {
   return Number.isFinite(n) && n >= 1 ? n : null;
 }
 
+type TeacherDev = {
+  /** ?noteacher=1 switches her off */
+  off: boolean;
+  /** ?teacherphase=over|warning pins the phase, for screenshots */
+  forced: Phase | null;
+};
+
+function teacherDev(): TeacherDev {
+  const q = new URLSearchParams(window.location.search);
+  const f = q.get('teacherphase');
+  return {
+    off: q.get('noteacher') === '1',
+    forced: f === 'over' || f === 'warning' ? f : null,
+  };
+}
+
+function reducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
 type Button = {
   setEnabled(on: boolean): void;
   setLabel(label: string): void;
@@ -71,6 +100,14 @@ export class Play extends Phaser.Scene {
   private today: TodayResponse | null = null;
   private online = false;
   private boardOpen = false;
+  private schedule: Pass[] = [];
+  private teacherMs = 0;
+  private teacherClock = false;
+  private teacherDev: TeacherDev = { off: false, forced: null };
+  private reduced = false;
+  private caught = false;
+  private shadowGfx!: Phaser.GameObjects.Graphics;
+  private footsteps: Phaser.GameObjects.Text | null = null;
 
   constructor() {
     super('Play');
@@ -83,6 +120,11 @@ export class Play extends Phaser.Scene {
     this.aiming = false;
     this.calmFrames = 0;
     this.hintObjs = [];
+    this.teacherMs = 0;
+    this.teacherClock = false;
+    this.caught = false;
+    this.teacherDev = teacherDev();
+    this.reduced = reducedMotion();
 
     const override = dayOverride();
     const reg: TodayResponse | null | undefined = this.registry.get(TODAY_KEY);
@@ -104,6 +146,24 @@ export class Play extends Phaser.Scene {
       this.pieces.push(this.makePiece(spec));
     this.aimGfx = this.add.graphics().setDepth(5);
     this.makeHint();
+    this.schedule = this.teacherDev.off ? [] : teacherSchedule(this.level.day);
+    this.shadowGfx = this.add.graphics().setDepth(3);
+    this.footsteps = txt(
+      this,
+      WORLD_W / 2,
+      this.level.page.y + this.level.page.h + 26,
+      'Footsteps...',
+      18,
+      '#f6f3ea',
+      HAND_FONT
+    )
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(4);
+    if (this.teacherDev.forced) {
+      this.teacherClock = true;
+      this.clearHint();
+    }
 
     this.input.on('pointerdown', this.onDown, this);
     this.input.on('pointermove', this.onMove, this);
@@ -263,6 +323,14 @@ export class Play extends Phaser.Scene {
     const v = this.pull(pointer);
     const len = v.length();
     if (len < MIN_PULL) return;
+    if (this.currentPhase() === 'over') {
+      // the teacher sees the flick: no launch, round lost
+      this.caught = true;
+      this.clearHint();
+      this.state = 'done';
+      this.time.delayedCall(400, () => this.showResult(this.outcome()));
+      return;
+    }
     const me = this.myPiece();
     const speed = len * SPEED_PER_PX;
     this.matter.setVelocity(
@@ -280,8 +348,11 @@ export class Play extends Phaser.Scene {
 
   // ---------- loop ----------
 
-  override update() {
+  override update(_time: number, delta: number) {
     for (const p of this.pieces) if (p.onBook) this.syncGfx(p);
+    // her clock runs only while you are aiming, never during a flick in flight
+    if (this.teacherClock && this.state === 'aim') this.teacherMs += delta;
+    this.drawTeacher();
     if (this.state !== 'moving') return;
 
     for (const p of this.pieces) {
@@ -330,10 +401,116 @@ export class Play extends Phaser.Scene {
         (p) => p.spec.owner === 'rival' && p.onBook
       ).length,
       flicksLeft: MAX_FLICKS - this.flicksUsed,
+      caught: this.caught,
     });
   }
 
+  // ---------- teacher ----------
+
+  private currentPhase(): Phase {
+    if (this.teacherDev.forced) return this.teacherDev.forced;
+    if (!this.teacherClock || this.state !== 'aim') return 'away';
+    return phaseAt(this.schedule, this.teacherMs);
+  }
+
+  private drawTeacher() {
+    const g = this.shadowGfx;
+    g.clear();
+    const forced = this.teacherDev.forced;
+    let phase: Phase = 'away';
+    let passIdx = -1;
+    let into = 0; // ms into the current phase
+    let pass: Pass | null = null;
+    if (forced) {
+      phase = forced;
+      into = forced === 'warning' ? 700 : 1400;
+      pass = { startMs: 0, warnMs: 1000, crossMs: 2800 };
+      passIdx = 0;
+    } else if (this.teacherClock) {
+      // keep drawing while a flick is moving (frozen, since the clock is paused)
+      const t = this.teacherMs;
+      this.schedule.forEach((p, i) => {
+        if (t >= p.startMs && t < p.startMs + p.warnMs + p.crossMs) {
+          pass = p;
+          passIdx = i;
+        }
+      });
+      if (pass) {
+        const p: Pass = pass;
+        phase = t < p.startMs + p.warnMs ? 'warning' : 'over';
+        into = phase === 'warning' ? t - p.startMs : t - p.startMs - p.warnMs;
+      }
+    }
+    const fs = this.footsteps;
+    if (!pass || phase === 'away') {
+      fs?.setAlpha(0);
+      return;
+    }
+    const p: Pass = pass;
+    const fromLeft = passIdx % 2 === 0;
+    if (phase === 'warning') {
+      const k = Phaser.Math.Clamp(into / p.warnMs, 0, 1);
+      this.drawEdge(g, fromLeft, k);
+      fs?.setAlpha(Math.sin(k * Math.PI) * 0.9);
+      return;
+    }
+    fs?.setAlpha(0);
+    const k = Phaser.Math.Clamp(into / p.crossMs, 0, 1);
+    if (this.reduced) {
+      const fade = Math.min(1, k / 0.2, (1 - k) / 0.2);
+      this.drawPerson(g, WORLD_W / 2, 1.9, fade);
+      return;
+    }
+    const from = fromLeft ? -130 : WORLD_W + 130;
+    const to = fromLeft ? WORLD_W + 130 : -130;
+    this.drawPerson(g, from + (to - from) * k, 1, 1);
+  }
+
+  /** Soft dark edge creeping in from one side of the page. */
+  private drawEdge(
+    g: Phaser.GameObjects.Graphics,
+    fromLeft: boolean,
+    k: number
+  ) {
+    const reach = this.reduced ? 1 : k;
+    const fade = this.reduced ? Math.sin(k * Math.PI) : 1;
+    const width = 80 * reach;
+    const steps = 14;
+    for (let i = 0; i < steps; i++) {
+      const w = width * (1 - i / steps);
+      g.fillStyle(0x000000, (0.34 / steps) * fade);
+      g.fillRect(fromLeft ? 0 : WORLD_W - w, 0, w, WORLD_H);
+    }
+  }
+
+  /** A blurred person-shaped shadow: stacked, slightly grown copies at low alpha. */
+  private drawPerson(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    wide: number,
+    fade: number
+  ) {
+    const layers = 14;
+    for (let i = 0; i < layers; i++) {
+      const grow = (layers - 1 - i) * 2;
+      g.fillStyle(0x000000, (0.35 / layers) * fade);
+      // head
+      g.fillEllipse(cx, 150, 70 + grow * 2, 84 + grow * 2);
+      // shoulders
+      g.fillEllipse(cx, 252, (170 + grow * 2) * wide, 80 + grow * 2);
+      // body running off the bottom of the desk
+      g.fillRoundedRect(
+        cx - ((120 + grow * 2) * wide) / 2,
+        245,
+        (120 + grow * 2) * wide,
+        WORLD_H,
+        30
+      );
+    }
+  }
+
   private settle() {
+    this.teacherClock = true; // first flick has settled: her rounds begin
     const result = this.outcome();
     if (result === 'playing') {
       this.state = 'aim';
@@ -402,9 +579,11 @@ export class Play extends Phaser.Scene {
 
     const reason = won
       ? `Desk cleared in ${this.flicksUsed} ${this.flicksUsed === 1 ? 'flick' : 'flicks'}`
-      : !this.myPiece().onBook
-        ? 'Your pen fell off the book.'
-        : `${rivalsLeft} ${rivalsLeft === 1 ? 'pen' : 'pens'} still on the book.`;
+      : this.caught
+        ? 'You flicked while the teacher was looking.'
+        : !this.myPiece().onBook
+          ? 'Your pen fell off the book.'
+          : `${rivalsLeft} ${rivalsLeft === 1 ? 'pen' : 'pens'} still on the book.`;
     const reasonText = txt(
       this,
       left,
@@ -432,7 +611,9 @@ export class Play extends Phaser.Scene {
       ? this.flicksUsed === 1
         ? 'One flick. Legend.'
         : 'Good. Now sit straight!'
-      : 'See me after class.';
+      : this.caught
+        ? this.room.caughtLine
+        : 'See me after class.';
     card.add(
       txt(this, left, 28, remark, 18, red, HAND_FONT).setRotation(
         Phaser.Math.DegToRad(-4)

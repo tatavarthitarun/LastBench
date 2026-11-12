@@ -4,33 +4,40 @@ import { isOnBook, judge } from './rules.ts';
 
 await test('mine off the book loses even if all rivals are off', () => {
   assert.equal(
-    judge({ myOnBook: false, rivalsOnBook: 0, flicksLeft: 2 }),
+    judge({ myOnBook: false, rivalsOnBook: 0, flicksLeft: 2, caught: false }),
     'lost'
   );
 });
 
 await test('no rivals left and mine on the book wins', () => {
   assert.equal(
-    judge({ myOnBook: true, rivalsOnBook: 0, flicksLeft: 0 }),
+    judge({ myOnBook: true, rivalsOnBook: 0, flicksLeft: 0, caught: false }),
     'won'
   );
 });
 
 await test('no flicks left with rivals still on loses', () => {
   assert.equal(
-    judge({ myOnBook: true, rivalsOnBook: 1, flicksLeft: 0 }),
+    judge({ myOnBook: true, rivalsOnBook: 1, flicksLeft: 0, caught: false }),
     'lost'
   );
 });
 
 await test('otherwise still playing', () => {
   assert.equal(
-    judge({ myOnBook: true, rivalsOnBook: 2, flicksLeft: 3 }),
+    judge({ myOnBook: true, rivalsOnBook: 2, flicksLeft: 3, caught: false }),
     'playing'
   );
   assert.equal(
-    judge({ myOnBook: true, rivalsOnBook: 1, flicksLeft: 1 }),
+    judge({ myOnBook: true, rivalsOnBook: 1, flicksLeft: 1, caught: false }),
     'playing'
+  );
+});
+
+await test('caught loses even when every rival is off', () => {
+  assert.equal(
+    judge({ myOnBook: true, rivalsOnBook: 0, flicksLeft: 2, caught: true }),
+    'lost'
   );
 });
 
