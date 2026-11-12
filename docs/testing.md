@@ -1,8 +1,8 @@
 # Testing
 
-Proposed 2026-11-12. Seams below wait for a yes before any test is written.
+Seams confirmed 2026-11-12 (all five).
 
-## Proposed seams
+## Seams
 
 | Seam | What it catches | What it misses |
 |---|---|---|
