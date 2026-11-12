@@ -11,3 +11,6 @@ Decided 2026-11-12.
 - **Classrooms by weekday (UTC):** Mon India, Tue USA, Wed Japan, Thu UK, Fri Brazil,
   Sat Nigeria, Sun Australia. Germany joins once a German checker is found.
 - **Public demo subreddit:** r/LastBenchGame.
+- **Pieces (decided 2026-11-12):** each day picks the mix of desk items for you and the
+  rivals (pen, eraser, sharpener, more later). Each type has its own feel: eraser grips and
+  stops short, sharpener is small and heavy, pen slides far. Same mix for everyone that day.
