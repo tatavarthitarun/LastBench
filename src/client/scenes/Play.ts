@@ -8,6 +8,7 @@ import {
 } from '../../shared/level.ts';
 import { isOnBook, judge, type Outcome } from '../../shared/rules.ts';
 import { dayNumber } from '../../shared/day.ts';
+import { pickClassroom, type Classroom } from '../classrooms.ts';
 import type { Me, TodayResponse } from '../../shared/api.ts';
 import { fetchBoard, postResult, postShare } from '../net';
 import { TODAY_KEY } from './Boot';
@@ -56,6 +57,7 @@ type Button = {
 
 export class Play extends Phaser.Scene {
   private level!: Level;
+  private room!: Classroom;
   private pieces: Piece[] = [];
   private state: State = 'aim';
   private flicksUsed = 0;
@@ -90,8 +92,13 @@ export class Play extends Phaser.Scene {
     this.level = makeLevel(
       override ?? this.today?.day ?? dayNumber(Date.now())
     );
-    drawDesk(this);
-    this.page = drawPage(this, this.level);
+    this.room = pickClassroom(
+      window.location.search,
+      this.today?.classroom ?? null,
+      this.level.day
+    );
+    drawDesk(this, this.room);
+    this.page = drawPage(this, this.level, this.room);
 
     for (const spec of this.level.pieces)
       this.pieces.push(this.makePiece(spec));
@@ -379,15 +386,7 @@ export class Play extends Phaser.Scene {
 
     const left = -cardW / 2 + 44;
     card.add(
-      txt(
-        this,
-        left,
-        -cardH / 2 + 22,
-        this.level.classroom.place,
-        18,
-        blue,
-        HAND_FONT
-      )
+      txt(this, left, -cardH / 2 + 22, this.room.place, 18, blue, HAND_FONT)
     );
     card.add(
       txt(

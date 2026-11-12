@@ -8,7 +8,7 @@ html,
 body {
   height: 100%;
   overflow: hidden;
-  background-color: #6b4226;
+  background-color: var(--desk, #6b4226);
 }
 
 .app {
@@ -26,7 +26,7 @@ body {
   max-width: 560px;
   height: 100%;
   max-height: 420px;
-  background: #2c4f3f;
+  background: var(--cover, #2c4f3f);
   border-radius: 6px 12px 12px 6px;
   box-shadow: 4px 6px 14px rgba(0, 0, 0, 0.45);
   overflow: hidden;
@@ -34,7 +34,7 @@ body {
 
 .spine {
   flex: 0 0 clamp(14px, 5%, 28px);
-  background: #3f6a56;
+  background: var(--spine, #3f6a56);
   border-right: 2px solid rgba(0, 0, 0, 0.25);
 }
 
@@ -91,4 +91,16 @@ body {
 
 .start-button:active {
   transform: translateY(1px);
+}
+
+.meta {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  font-size: clamp(14px, 3.2vw, 17px);
+  color: #f6f3ea;
+}
+
+.meta [hidden] {
+  display: none;
 }
