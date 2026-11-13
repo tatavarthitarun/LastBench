@@ -3,9 +3,108 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preload" href="/fonts/Caveat.ttf" as="font" type="font/ttf" crossorigin />
-    <link rel="stylesheet" href="game.css" />
     <title>Last Bench</title>
+    <!--
+      Critical CSS for the first frame, inline so the closed book paints with the HTML alone
+      (no stylesheet round trip; no font preload either, Chrome holds the first paint for
+      one). public/game.css repeats it, linked at the end of <body> so it never
+      blocks this paint and still styles the cover if inline styles are ever refused.
+    -->
+    <style>
+      @font-face {
+        font-family: 'Caveat';
+        src: url('/fonts/Caveat.woff2') format('woff2');
+        font-weight: 400 700;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'Crimson Pro';
+        src: url('/fonts/CrimsonPro.woff2') format('woff2');
+        font-weight: 200 900;
+        font-display: swap;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background-color: #4e2e18;
+      }
+      #cover {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        font-family: Caveat, 'Segoe Print', 'Bradley Hand', cursive;
+        background:
+          radial-gradient(120% 90% at 0% 0%, rgba(255, 220, 170, 0.18), transparent 60%),
+          radial-gradient(140% 120% at 100% 100%, rgba(20, 8, 2, 0.45), transparent 60%),
+          repeating-linear-gradient(178deg, rgba(40, 18, 6, 0.18) 0 1px, transparent 1px 7px,
+            rgba(255, 220, 170, 0.06) 7px 9px, transparent 9px 15px),
+          linear-gradient(180deg, #6b4024, #5c361d 50%, #4e2e18);
+        transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      #cover.gone {
+        opacity: 0;
+      }
+      #cover .frame {
+        position: relative;
+        width: min(100vw, 56.25vh);
+        height: min(100vh, 177.78vw);
+      }
+      #cover .closed-book {
+        position: absolute;
+        left: 5.6%;
+        top: 10.9%;
+        width: 88.9%;
+        height: 81.25%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2vh;
+        border-radius: 3px 8px 8px 3px;
+        transform: rotate(-0.6deg);
+        background:
+          linear-gradient(115deg, transparent 46%, rgba(255, 240, 210, 0.16) 48%, transparent 52%),
+          linear-gradient(170deg, transparent 62%, rgba(60, 30, 10, 0.12) 64%, transparent 68%),
+          linear-gradient(160deg, #c39a66, #ad8352 55%, #9c7344);
+        box-shadow: 1px 2px 2px rgba(30, 14, 4, 0.5), 10px 14px 24px rgba(30, 14, 4, 0.45);
+      }
+      #cover .spine {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 5%;
+        border-radius: 3px 0 0 3px;
+        background:
+          repeating-linear-gradient(90deg, rgba(60, 30, 10, 0.18) 0 1px, transparent 1px 4px),
+          linear-gradient(90deg, #7d5832, #9b7347);
+      }
+      #cover .title {
+        margin: 0;
+        font-weight: 700;
+        font-size: min(15vw, 8.4vh);
+        line-height: 1;
+        color: #2b2118;
+        opacity: 0.88;
+        transform: rotate(-2deg);
+      }
+      #cover .opening {
+        margin: 0;
+        font-weight: 600;
+        font-size: min(6.4vw, 3.6vh);
+        color: #2b2118;
+        opacity: 0.75;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #cover {
+          transition: opacity 150ms linear;
+        }
+      }
+    </style>
   </head>
 
   <body>
@@ -22,6 +121,7 @@
         </div>
       </div>
     </div>
+    <link rel="stylesheet" href="/game.css" vite-ignore />
     <script type="module" src="game.ts"></script>
   </body>
 </html>

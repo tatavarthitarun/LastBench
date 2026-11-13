@@ -28,7 +28,7 @@ never scary. The one memorable thing: the cartoon teacher peeking in from the si
 | teacher-red | #D0312D | marks, stamps, "caught" |
 | star | #E8B634 | streak star sticker |
 
-## Type (shipped in public/fonts, OFL)
+## Type (shipped in public/fonts as WOFF2 subsets, OFL; full fonts in tools/fonts, `npm run fonts` re-cuts them)
 - Caveat (handwriting): 20 / 26 / 40, weight 500–700. Doodles, tally, labels, marks, buttons.
 - Crimson Pro (print): 14 / 18 / 28, weight 400/600. Textbook text only.
 - Japanese: system font ("Hiragino Sans", "Noto Sans JP").

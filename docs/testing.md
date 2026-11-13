@@ -32,3 +32,10 @@ Seams confirmed 2026-11-12 (all five).
   motion frames. The physics is not slowed. `?prof=1` prints the boot timing table, warns in the console
   when a texture fails to paint (rows starting `FAILED`), and notes which teacher poses
   existed at the moment of a caught flick.
+
+## Fonts
+- `public/fonts/*.woff2` are cut down to the characters in `src/` (plus a fixed list of money,
+  maths and quote symbols) by `npm run fonts` (needs `pyftsubset` from fonttools + brotli;
+  set `PYFTSUBSET` to its path if it is not on `PATH`). Full fonts stay in `tools/fonts/`.
+- `src/shared/glyphs.test.ts` fails when text in `src/` uses a character the full font has but
+  the cut one lacks: run `npm run fonts` again. Japanese and emoji are left to system fonts.
