@@ -512,59 +512,422 @@ function pencilProp(ctx: Ctx): void {
   shaving(ctx, 86, 634, rad(190), 5, 5);
 }
 
-/** Geometry tin, cropped by the bottom-right corner. */
-function tin(ctx: Ctx): void {
-  ctx.save();
-  ctx.translate(318, 626);
-  ctx.rotate(rad(-7));
-  const box = (c: Ctx) => c.roundRect(-58, -26, 140, 70, 6);
-  castShadow(ctx, box, [
+/* ---------------- the classroom's own desk item (bottom-right, cropped) ---------------- */
+
+/** A soft two-layer cast shadow, as for every prop. */
+function propShadow(ctx: Ctx, path: (c: Ctx) => void): void {
+  castShadow(ctx, path, [
     { dx: 1, dy: 1.5, blur: 2, a: 0.5 },
     { dx: 7, dy: 10, blur: 12, a: 0.35 },
   ]);
-  let g = ctx.createLinearGradient(-58, -26, 30, 44);
-  g.addColorStop(0, '#EEF1F3');
-  g.addColorStop(0.35, '#B7BFC6');
-  g.addColorStop(0.6, '#D9DEE2');
-  g.addColorStop(1, '#8E979F');
+}
+
+/** India: a plain stainless-steel geometry box, brushed, with its lid seam. */
+function steelBox(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(316, 626);
+  ctx.rotate(rad(-7));
+  const box = (c: Ctx) => c.roundRect(-62, -26, 150, 66, 7);
+  propShadow(ctx, box);
+  let g = ctx.createLinearGradient(-62, -26, 40, 40);
+  g.addColorStop(0, '#F1F3F4');
+  g.addColorStop(0.3, '#AEB5BB');
+  g.addColorStop(0.55, '#DDE1E4');
+  g.addColorStop(0.8, '#9AA2A9');
+  g.addColorStop(1, '#C5CBD0');
   ctx.fillStyle = g;
   ctx.beginPath();
   box(ctx);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.8)';
-  ctx.lineWidth = 0.8;
+  ctx.save();
   ctx.beginPath();
-  ctx.roundRect(-56.5, -24.5, 137, 67, 5);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(60,70,80,.5)';
-  ctx.beginPath();
-  ctx.roundRect(-54, -22, 132, 62, 4);
-  ctx.stroke();
-  ctx.fillStyle = '#1F4E9C';
-  ctx.beginPath();
-  ctx.roundRect(-50, -18, 124, 54, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.75)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.arc(-8, 24, 26, Math.PI, 0);
-  ctx.stroke();
-  for (let i = 0; i <= 12; i++) {
-    const an = Math.PI + (i * Math.PI) / 12;
+  box(ctx);
+  ctx.clip();
+  // brushed grain
+  const r = RNG(91);
+  for (let y = -26; y < 40; y += 1.1) {
+    ctx.strokeStyle = r() < 0.5 ? 'rgba(255,255,255,.16)' : 'rgba(60,66,72,.10)';
+    ctx.lineWidth = 0.35;
     ctx.beginPath();
-    ctx.moveTo(-8 + 26 * Math.cos(an), 24 + 26 * Math.sin(an));
-    ctx.lineTo(-8 + 22 * Math.cos(an), 24 + 22 * Math.sin(an));
+    ctx.moveTo(-62, y);
+    ctx.lineTo(88, y + (r() - 0.5) * 0.6);
     ctx.stroke();
   }
-  ctx.fillStyle = '#E7B53B';
-  ctx.fillRect(-50, -18, 124, 6);
-  g = ctx.createLinearGradient(-50, -18, 60, 40);
-  g.addColorStop(0, 'rgba(255,255,255,.35)');
-  g.addColorStop(0.4, 'rgba(255,255,255,0)');
+  ctx.restore();
+  // lid overlap and rolled rim
+  ctx.strokeStyle = 'rgba(70,78,86,.55)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(-60, -15);
+  ctx.lineTo(86, -15);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(-60, -14);
+  ctx.lineTo(86, -14);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.8)';
+  ctx.beginPath();
+  ctx.roundRect(-60.5, -24.5, 147, 63, 6);
+  ctx.stroke();
+  // a soft window reflection
+  g = ctx.createLinearGradient(-40, -26, 10, 40);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.45, 'rgba(255,255,255,.35)');
+  g.addColorStop(0.6, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(-50, -18, 124, 54);
+  ctx.beginPath();
+  box(ctx);
+  ctx.fill();
   ctx.restore();
 }
+
+/** Japan: a small box-shaped plastic pencil case in a pastel colour, with its clasp. */
+function pencilCase(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(318, 624);
+  ctx.rotate(rad(-5));
+  const box = (c: Ctx) => c.roundRect(-64, -24, 156, 62, 12);
+  propShadow(ctx, box);
+  let g = ctx.createLinearGradient(0, -24, 0, 38);
+  g.addColorStop(0, '#B9DDF2');
+  g.addColorStop(0.5, '#93C4E4');
+  g.addColorStop(1, '#78AED3');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  box(ctx);
+  ctx.fill();
+  // lid: a slightly lighter raised panel
+  g = ctx.createLinearGradient(0, -20, 0, 30);
+  g.addColorStop(0, 'rgba(255,255,255,.55)');
+  g.addColorStop(1, 'rgba(255,255,255,.08)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.roundRect(-58, -19, 144, 50, 9);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(40,90,130,.45)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.roundRect(-58, -19, 144, 50, 9);
+  ctx.stroke();
+  // magnetic clasp on the front edge
+  ctx.fillStyle = '#F7F7F2';
+  ctx.strokeStyle = 'rgba(40,90,130,.5)';
+  ctx.beginPath();
+  ctx.roundRect(-40, -27, 22, 9, 3);
+  ctx.fill();
+  ctx.stroke();
+  // a little star sticker
+  ctx.fillStyle = '#F6C94E';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? 3.2 : 7.5;
+    ctx.lineTo(-20 + Math.cos(a) * rr, 6 + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.7)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(-54, -21);
+  ctx.quadraticCurveTo(10, -24, 80, -21);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** USA: a yellow hexagonal pencil with a pink eraser, and a pink bevelled eraser block. */
+function pencilAndEraser(ctx: Ctx): void {
+  // pencil
+  ctx.save();
+  ctx.translate(318, 622);
+  ctx.rotate(rad(-16));
+  const body = (c: Ctx) => c.rect(-70, -4, 130, 8);
+  propShadow(ctx, body);
+  const fac: [number, number, string][] = [
+    [-4, -1.3, '#F7CF3B'],
+    [-1.3, 1.3, '#E9B820'],
+    [1.3, 4, '#C99712'],
+  ];
+  for (const [a, b, c] of fac) {
+    ctx.fillStyle = c;
+    ctx.fillRect(-60, a, 120, b - a);
+  }
+  // ferrule and eraser
+  let g = ctx.createLinearGradient(0, -4, 0, 4);
+  g.addColorStop(0, '#E8EAEC');
+  g.addColorStop(0.5, '#A9AFB4');
+  g.addColorStop(1, '#7E858B');
+  ctx.fillStyle = g;
+  ctx.fillRect(-72, -4.2, 12, 8.4);
+  ctx.strokeStyle = 'rgba(70,74,78,.6)';
+  ctx.lineWidth = 0.4;
+  for (const x of [-69, -66, -63]) {
+    ctx.beginPath();
+    ctx.moveTo(x, -4.2);
+    ctx.lineTo(x, 4.2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#E98A9A';
+  ctx.beginPath();
+  ctx.roundRect(-82, -4, 11, 8, [2.5, 0, 0, 2.5]);
+  ctx.fill();
+  ctx.restore();
+  // eraser block, wedge ends
+  ctx.save();
+  ctx.translate(292, 628);
+  ctx.rotate(rad(9));
+  const blk = (c: Ctx) => {
+    c.moveTo(-26, -9);
+    c.lineTo(22, -9);
+    c.lineTo(28, 9);
+    c.lineTo(-20, 9);
+    c.closePath();
+  };
+  propShadow(ctx, blk);
+  g = ctx.createLinearGradient(0, -9, 0, 9);
+  g.addColorStop(0, '#F7B9C4');
+  g.addColorStop(1, '#E58FA1');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  blk(ctx);
+  ctx.fill();
+  // top face
+  ctx.fillStyle = 'rgba(255,255,255,.28)';
+  ctx.beginPath();
+  ctx.moveTo(-24, -7);
+  ctx.lineTo(21, -7);
+  ctx.lineTo(23, -1);
+  ctx.lineTo(-22, -1);
+  ctx.closePath();
+  ctx.fill();
+  // worn corner, rubbed grey
+  ctx.fillStyle = 'rgba(90,80,84,.25)';
+  ctx.beginPath();
+  ctx.ellipse(-21, 6, 4, 2.4, 0.3, 0, 7);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** UK: a clear plastic protractor, flat edge down, cropped by the corner. */
+function protractor(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(312, 640);
+  ctx.rotate(rad(-6));
+  const R = 64;
+  const shape = (c: Ctx) => {
+    c.moveTo(-R - 4, 4);
+    c.lineTo(-R - 4, 0);
+    c.arc(0, 0, R + 4, Math.PI, 0);
+    c.lineTo(R + 4, 4);
+    c.closePath();
+  };
+  castShadow(ctx, shape, [
+    { dx: 1, dy: 1.5, blur: 2, a: 0.25 },
+    { dx: 5, dy: 7, blur: 9, a: 0.18 },
+  ]);
+  ctx.fillStyle = 'rgba(225,240,236,.42)';
+  ctx.beginPath();
+  shape(ctx);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.75)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.arc(0, 0, R + 3.4, Math.PI, 0);
+  ctx.stroke();
+  // inner cut-out and baseline
+  ctx.strokeStyle = 'rgba(20,40,50,.75)';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, Math.PI, 0);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-R, -1);
+  ctx.lineTo(R, -1);
+  ctx.stroke();
+  // degree scale
+  ctx.fillStyle = 'rgba(30,50,60,.8)';
+  ctx.font = `400 6px ${SERIF}`;
+  ctx.textAlign = 'center';
+  for (let d = 0; d <= 180; d += 5) {
+    const a = Math.PI + rad(d);
+    const L = d % 10 === 0 ? 8 : 4.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (R + 2), Math.sin(a) * (R + 2));
+    ctx.lineTo(Math.cos(a) * (R + 2 - L), Math.sin(a) * (R + 2 - L));
+    ctx.stroke();
+    if (d % 30 === 0 && d > 0 && d < 180)
+      ctx.fillText(String(d), Math.cos(a) * (R - 12), Math.sin(a) * (R - 12) + 2);
+  }
+  // shine
+  ctx.strokeStyle = 'rgba(255,255,255,.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, R - 4, Math.PI * 1.15, Math.PI * 1.4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Brazil: a small spiral notebook (caderno) with a plain patterned cover and a label. */
+function caderno(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(320, 628);
+  ctx.rotate(rad(8));
+  const cover = (c: Ctx) => c.roundRect(-52, -34, 116, 84, 3);
+  propShadow(ctx, cover);
+  ctx.fillStyle = '#F2EEE3'; // page edges
+  ctx.fillRect(-50, -32, 115, 84);
+  const g = ctx.createLinearGradient(-52, -34, 60, 50);
+  g.addColorStop(0, '#2FA39A');
+  g.addColorStop(1, '#1F7F7A');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  cover(ctx);
+  ctx.fill();
+  // simple diagonal band
+  ctx.save();
+  ctx.beginPath();
+  cover(ctx);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(247,213,71,.85)';
+  ctx.beginPath();
+  ctx.moveTo(-52, 10);
+  ctx.lineTo(64, -22);
+  ctx.lineTo(64, -8);
+  ctx.lineTo(-52, 24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // blank label
+  ctx.fillStyle = '#FFFDF6';
+  ctx.beginPath();
+  ctx.roundRect(-8, -24, 46, 22, 3);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(80,90,110,.5)';
+  ctx.lineWidth = 0.5;
+  for (const y of [-17, -10]) {
+    ctx.beginPath();
+    ctx.moveTo(-4, y);
+    ctx.lineTo(34, y);
+    ctx.stroke();
+  }
+  // spiral along the left edge
+  for (let y = -30; y < 50; y += 6) {
+    ctx.strokeStyle = '#B9BEC3';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(-52, y, 4.5, 2, 0, Math.PI * 0.6, Math.PI * 2.3);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(30,20,10,.55)';
+    ctx.beginPath();
+    ctx.arc(-47, y, 1, 0, 7);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Nigeria: a small slate in a wooden frame with chalk marks, and a stick of chalk. */
+function slateAndChalk(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(320, 628);
+  ctx.rotate(rad(-6));
+  const frame = (c: Ctx) => c.roundRect(-62, -36, 130, 90, 4);
+  propShadow(ctx, frame);
+  let g = ctx.createLinearGradient(-62, -36, 60, 50);
+  g.addColorStop(0, '#C79A66');
+  g.addColorStop(1, '#9C7244');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  frame(ctx);
+  ctx.fill();
+  g = ctx.createLinearGradient(-54, -28, 50, 46);
+  g.addColorStop(0, '#46545A');
+  g.addColorStop(1, '#323D42');
+  ctx.fillStyle = g;
+  ctx.fillRect(-54, -28, 114, 74);
+  // chalk sums, half wiped
+  ctx.save();
+  ctx.globalAlpha = 0.75;
+  ctx.fillStyle = '#EDEBE4';
+  ctx.font = `600 17px ${HAND}`;
+  ctx.fillText('7 + 5 = 12', -46, -6);
+  ctx.globalAlpha = 0.18;
+  ctx.fillRect(-48, 2, 60, 12);
+  ctx.restore();
+  ctx.restore();
+  // chalk stick
+  ctx.save();
+  ctx.translate(256, 630);
+  ctx.rotate(rad(-20));
+  const stick = (c: Ctx) => c.roundRect(-14, -3, 28, 6, 3);
+  castShadow(ctx, stick, [
+    { dx: 0.6, dy: 1, blur: 1.2, a: 0.5 },
+    { dx: 3, dy: 4, blur: 4, a: 0.3 },
+  ]);
+  g = ctx.createLinearGradient(0, -3, 0, 3);
+  g.addColorStop(0, '#FFFFFB');
+  g.addColorStop(1, '#D9D6CC');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  stick(ctx);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Australia: a brown paper lunch-order bag, folded over, written on in pen. */
+function lunchBag(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(316, 626);
+  ctx.rotate(rad(-9));
+  const bag = (c: Ctx) => {
+    c.moveTo(-50, -30);
+    c.lineTo(66, -30);
+    c.lineTo(66, 50);
+    c.lineTo(-50, 50);
+    c.closePath();
+  };
+  propShadow(ctx, bag);
+  const g = ctx.createLinearGradient(-50, -30, 60, 50);
+  g.addColorStop(0, '#D7B98A');
+  g.addColorStop(1, '#BC9864');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  bag(ctx);
+  ctx.fill();
+  // folded-over top flap
+  ctx.fillStyle = 'rgba(120,86,46,.22)';
+  ctx.fillRect(-50, -30, 116, 12);
+  ctx.strokeStyle = 'rgba(110,80,40,.5)';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(-50, -18);
+  ctx.lineTo(66, -18);
+  ctx.stroke();
+  // side gusset crease
+  ctx.strokeStyle = 'rgba(110,80,40,.3)';
+  ctx.beginPath();
+  ctx.moveTo(-42, -18);
+  ctx.lineTo(-42, 50);
+  ctx.stroke();
+  // the order, in blue pen
+  ctx.fillStyle = 'rgba(31,63,153,.85)';
+  ctx.font = `600 16px ${HAND}`;
+  ctx.fillText('Lunch order', -34, -4);
+  ctx.font = `500 14px ${HAND}`;
+  ctx.fillText('1 pie, 1 apple', -32, 11);
+  ctx.restore();
+}
+
+const DESK_ITEMS: Record<Classroom['id'], (ctx: Ctx) => void> = {
+  in: steelBox,
+  us: pencilAndEraser,
+  jp: pencilCase,
+  uk: protractor,
+  br: caderno,
+  ng: slateAndChalk,
+  au: lunchBag,
+};
 
 /* ---------------- page content ---------------- */
 
@@ -1039,7 +1402,7 @@ export function deskLayers(
   x.restore();
   timed('props', () => {
     pencilProp(x);
-    tin(x);
+    DESK_ITEMS[room.id](x);
     ruler(x);
   });
   const [b, bx] = worldCanvas(W, H - BOOK_TOP, 0, BOOK_TOP);
