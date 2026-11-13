@@ -775,6 +775,14 @@ export class Play extends Phaser.Scene {
   }
 
   private settle() {
+    // where everything came to rest, for checking that display effects never move a piece
+    mark(
+      'settled ' +
+        this.pieces
+          .map((p) => (p.onBook ? `${p.body.position.x.toFixed(2)},${p.body.position.y.toFixed(2)}` : 'off'))
+          .join(' ')
+    );
+    profReport();
     this.teacherClock = true; // first flick has settled: their rounds begin
     const result = this.outcome();
     if (result === 'playing') {

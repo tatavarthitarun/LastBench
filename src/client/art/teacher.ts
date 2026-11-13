@@ -435,6 +435,9 @@ export function teacherSVG(id: ClassroomId, mode: TeacherMode): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(W * R)}" height="${Math.round(H * R)}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
 }
 
+/** Size of the leaning-in teacher, against the drawn art (anchored bottom-right). */
+const LEAN_SCALE = 0.9;
+
 /** The speech bubble from the top of the page down to the teacher's head. */
 function bubble(ctx: Ctx, lines: [string, string], col: string): void {
   ctx.font = `700 20px ${HAND}`;
@@ -442,9 +445,10 @@ function bubble(ctx: Ctx, lines: [string, string], col: string): void {
   const w = Math.min(200, tw + 26);
   const cx = Math.min(290, 352 - w / 2);
   const x = cx - w / 2;
-  const y = 157;
+  const y = 170;
   const h = 58;
-  const tip = [304, 250] as const;
+  // points at the top of the head (the leaning pose is scaled about the bottom-right)
+  const tip = [W - (W - 304) * LEAN_SCALE, H - (H - 250) * LEAN_SCALE] as const;
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineWidth = 2.5;
@@ -475,7 +479,7 @@ function bubble(ctx: Ctx, lines: [string, string], col: string): void {
       s -= 0.5;
       ctx.font = `700 ${s}px ${HAND}`;
     }
-    ctx.fillText(l, cx, 180 + i * 23);
+    ctx.fillText(l, cx, y + 23 + i * 23);
   });
   ctx.restore();
 }
@@ -522,7 +526,17 @@ export async function teacherCanvas(
 ): Promise<HTMLCanvasElement> {
   const im = await loadSvg(teacherSVG(id, mode));
   const [c, x] = worldCanvas(W, H);
-  x.drawImage(im, 0, 0, W, H);
+  if (mode === 'warning') x.drawImage(im, 0, 0, W, H);
+  else {
+    // leaning in: a little smaller, anchored at the bottom-right corner, so the page's
+    // exercise and figures stay clear of their shoulder
+    x.save();
+    x.translate(W, H);
+    x.scale(LEAN_SCALE, LEAN_SCALE);
+    x.translate(-W, -H);
+    x.drawImage(im, 0, 0, W, H);
+    x.restore();
+  }
   if (mode === 'warning') {
     x.save();
     x.shadowColor = 'rgba(0,0,0,.6)';

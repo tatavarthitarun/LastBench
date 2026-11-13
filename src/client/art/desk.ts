@@ -682,6 +682,39 @@ function doodle(L: Ctx, type: DoodleType, cx: number, cy: number): void {
   }
 }
 
+/** How far each figure reaches left and right of its centre, labels included. */
+const FIG_EXT: Record<FigureType, [number, number]> = {
+  triangle: [-70, 34],
+  circle: [-26, 26],
+  rect: [-36, 36],
+  bars: [-40, 68],
+  numberline: [-50, 51],
+};
+
+/**
+ * Both figures sit in world x 60..214, left of where the teacher leans in over the page
+ * (their shoulder reaches about x 223 at figure height), shrunk a little if a pair is wide.
+ */
+function figureLayout(
+  a: FigureType,
+  b: FigureType
+): { type: FigureType; cx: number; k: number }[] {
+  const LEFT = 60;
+  const RIGHT = 214;
+  const GAP = 10;
+  const [la, ra] = FIG_EXT[a];
+  const [lb, rb] = FIG_EXT[b];
+  const need = ra - la + (rb - lb);
+  const k = Math.min(0.85, (RIGHT - LEFT - GAP) / need);
+  const cxB = RIGHT - rb * k;
+  const spare = RIGHT - LEFT - GAP - need * k;
+  const cxA = LEFT - la * k + spare / 2;
+  return [
+    { type: a, cx: cxA, k },
+    { type: b, cx: cxB, k },
+  ];
+}
+
 const CJK = /[\u3000-\u9fff\uff00-\uffef\u2460-\u24ff]/;
 
 /**
@@ -886,9 +919,16 @@ function book(ctx: Ctx, room: Classroom, page: PageRect): void {
 
   // figures and the doodle, drawn by hand in pencil
   const fy = y + 368;
+  const fig = figureLayout(room.figures[0], room.figures[1]);
   pcl(ctx, (L) => {
-    figure(L, room.figures[0], x + 100, fy);
-    figure(L, room.figures[1], x + 236, fy);
+    for (const f of fig) {
+      L.save();
+      L.translate(f.cx, fy);
+      L.scale(f.k, f.k);
+      L.translate(-f.cx, -fy);
+      figure(L, f.type, f.cx, fy);
+      L.restore();
+    }
   });
   layer(ctx, (L) => doodle(L, room.doodle, x + w - 40, y + h - 40), {
     mask: TX().pencil,
