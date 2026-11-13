@@ -13,7 +13,7 @@ import type { TodayResponse } from '../../shared/api.ts';
 import { fetchBoard, postResult, postShare, todayOnce } from '../net';
 import { TODAY_KEY } from './Boot';
 import { res, rot2 } from '../art/core.ts';
-import { mark, profReport, timed } from '../prof.ts';
+import { mark, profOn, profReport, timed } from '../prof.ts';
 import { BOOK_TOP, TALLY_BOX } from '../art/desk.ts';
 import { dismissCover } from '../cover.ts';
 import {
@@ -24,10 +24,12 @@ import {
   type BoardView,
   type SlipInfo,
 } from '../art/slip.ts';
-import type { TeacherMode } from '../art/teacher.ts';
+import { TEACHER_BOX, type TeacherMode } from '../art/teacher.ts';
 import {
   bakeEssentials,
   bakeExtras,
+  bakeTeacher,
+  bakeTeachers,
   bookKey,
   deskKey,
   ensureTally,
@@ -159,6 +161,8 @@ export class Play extends Phaser.Scene {
   private caught = false;
   private caughtAt = 0;
   private teacher: Phaser.GameObjects.Image | null = null;
+  /** The teacher's poses being painted (started after the opening), or null. */
+  private teacherArt: Promise<boolean> | null = null;
   private ready = false;
   private gen = 0;
   private lastHitAt = -1e9;
@@ -180,6 +184,7 @@ export class Play extends Phaser.Scene {
     this.caught = false;
     this.caughtAt = 0;
     this.teacher = null;
+    this.teacherArt = null;
     this.ready = false;
     this.boardOpen = false;
     this.teacherDev = teacherDev();
@@ -194,9 +199,12 @@ export class Play extends Phaser.Scene {
     this.room = s.room;
     // Boot has painted these already; on a restart they are cached
     bakeEssentials(this, s);
-    const introMs = this.build();
-    bakeExtras(this, s, takeSaveArt(), introMs);
     const gen = ++this.gen;
+    const introMs = this.build();
+    bakeExtras(this, takeSaveArt(), introMs);
+    // the teacher's poses right after the opening (so it stays smooth); their clock
+    // cannot start before these are painted, see settle()
+    this.time.delayedCall(introMs, () => void this.teacherArtReady());
     void todayOnce().then(() => {
       if (gen === this.gen) this.syncToday();
     });
@@ -630,6 +638,17 @@ export class Play extends Phaser.Scene {
       this.caughtAt = this.time.now;
       this.clearHint();
       this.state = 'done';
+      const caughtKey = teacherKey(this.room, 'caught');
+      if (profOn())
+        mark(
+          'caught; teacher textures: ' +
+            (['warning', 'over', 'caught'] as const)
+              .map((m) => `${m}=${this.textures.exists(teacherKey(this.room, m)) ? 'y' : 'n'}`)
+              .join(' ')
+        );
+      // normally painted before their clock started; if not, paint it now (the slip
+      // comes regardless)
+      if (!this.textures.exists(caughtKey)) void bakeTeacher(this, this.room, 'caught');
       this.time.delayedCall(1100, () => this.showResult(this.outcome()));
       return;
     }
@@ -713,7 +732,21 @@ export class Play extends Phaser.Scene {
     return phaseAt(this.schedule, this.teacherMs);
   }
 
-  private teacherImage(mode: TeacherMode): Phaser.GameObjects.Image | null {
+  /** Painted once, then started on demand; always settles (false if painting failed). */
+  private teacherArtReady(): Promise<boolean> {
+    this.teacherArt ??= bakeTeachers(this, this.room);
+    return this.teacherArt;
+  }
+
+  /**
+   * Show a pose, `dx`/`dy` world units from where it rests. Each pose's texture covers only
+   * its own box of the screen (TEACHER_BOX), so it is placed at that box's corner.
+   */
+  private teacherImage(
+    mode: TeacherMode,
+    dx: number,
+    dy: number
+  ): Phaser.GameObjects.Image | null {
     const key = teacherKey(this.room, mode);
     if (!this.textures.exists(key)) return null;
     if (!this.teacher) {
@@ -721,17 +754,19 @@ export class Play extends Phaser.Scene {
     } else if (this.teacher.texture.key !== key) {
       this.teacher.setTexture(key);
     }
-    return this.teacher.setVisible(true);
+    const b = TEACHER_BOX[mode];
+    return this.teacher.setPosition(b.x + dx, b.y + dy).setVisible(true);
   }
 
   /** Peek in, lean over, leave: positions follow her clock, so pausing it freezes her. */
   private drawTeacher() {
     if (this.caught) {
-      const t = this.teacherImage('caught');
-      if (!t) return;
       const since = this.time.now - this.caughtAt;
       const shake = this.reduced || since > 320 ? 0 : Math.sin((since / 320) * Math.PI * 3) * 5;
-      t.setPosition(shake, 0).setAlpha(1);
+      // if the caught pose could not be painted, the leaning pose still shakes (never a
+      // frozen frame) and the slip says what happened
+      const t = this.teacherImage('caught', shake, 0) ?? this.teacherImage('over', shake, 0);
+      t?.setAlpha(1);
       return;
     }
     const forced = this.teacherDev.forced;
@@ -756,22 +791,20 @@ export class Play extends Phaser.Scene {
       this.teacher?.setVisible(false);
       return;
     }
-    const t = this.teacherImage(phase === 'warning' ? 'warning' : 'over');
-    if (!t) return;
     if (phase === 'warning') {
       // the top of the head rises from the right edge
-      if (this.reduced) t.setPosition(0, 0).setAlpha(Math.min(1, into / 150));
-      else t.setPosition(0, (1 - easeOut(into / 300)) * 90).setAlpha(1);
+      if (this.reduced) this.teacherImage('warning', 0, 0)?.setAlpha(Math.min(1, into / 150));
+      else this.teacherImage('warning', 0, (1 - easeOut(into / 300)) * 90)?.setAlpha(1);
       return;
     }
     const out = pass.crossMs - into; // ms until they leave
     if (this.reduced) {
-      t.setPosition(0, 0).setAlpha(Math.min(1, into / 150, out / 150));
+      this.teacherImage('over', 0, 0)?.setAlpha(Math.min(1, into / 150, out / 150));
       return;
     }
     const inK = easeOut(into / 260);
     const outK = out < 240 ? easeOut((240 - out) / 240) : 0;
-    t.setPosition((1 - inK + outK) * 160, 0).setAlpha(1);
+    this.teacherImage('over', (1 - inK + outK) * 160, 0)?.setAlpha(1);
   }
 
   private settle() {
@@ -783,7 +816,15 @@ export class Play extends Phaser.Scene {
           .join(' ')
     );
     profReport();
-    this.teacherClock = true; // first flick has settled: their rounds begin
+    // first flick has settled: their rounds begin, once their poses are painted (a few
+    // ms; at most JOB_MS per pose if painting fails), so a flick while they lean over
+    // always has the caught pose ready
+    if (!this.teacherClock) {
+      const gen = this.gen;
+      void this.teacherArtReady().then(() => {
+        if (gen === this.gen) this.teacherClock = true;
+      });
+    }
     const result = this.outcome();
     if (result === 'playing') {
       this.state = 'aim';
@@ -829,12 +870,26 @@ export class Play extends Phaser.Scene {
       showBoard: this.today !== null,
       note: '',
     };
-    const render = () => putCanvas(this, 'slip', timed('slip', () => slipCanvas(info)));
+    // painting the slip needs a large canvas; if the browser refuses one (low memory on a
+    // phone), a plain slip still shows the result and "Play again"
+    let painted = true;
+    const render = () => {
+      if (!painted) return;
+      try {
+        putCanvas(this, 'slip', timed('slip', () => slipCanvas(info)));
+      } catch (e) {
+        painted = false;
+        mark(`FAILED slip: ${e instanceof Error ? e.message : String(e)}`);
+        if (profOn()) console.warn('[lastbench] slip failed:', e);
+      }
+    };
     render();
     profReport();
 
     this.dim(0.5, D.dim);
-    const slip = this.img(0, 0, 'slip', D.slip).setOrigin(0, 0);
+    const slip = painted
+      ? this.img(0, 0, 'slip', D.slip).setOrigin(0, 0)
+      : this.plainSlip(info);
     if (this.reduced) {
       slip.setAlpha(0);
       this.tweens.add({ targets: slip, alpha: 1, duration: 200 });
@@ -854,7 +909,7 @@ export class Play extends Phaser.Scene {
 
     zone(SLIP_HITS.again, () => this.scene.restart());
     if (info.showBoard) zone(SLIP_HITS.board, () => this.openBoard());
-    if (info.share !== 'hidden')
+    if (info.share !== 'hidden' && painted)
       zone(SLIP_HITS.post, () => {
         if (info.share !== 'ready' || preview) return;
         info.share = 'busy';
@@ -881,6 +936,36 @@ export class Play extends Phaser.Scene {
       }
       render();
     });
+  }
+
+  /** The result in plain text on a paper sheet, when the painted slip cannot be made. */
+  private plainSlip(info: SlipInfo): Phaser.GameObjects.Container {
+    const ink = '#2b2118';
+    const paper = this.add
+      .image(30, 68, 'paper')
+      .setOrigin(0, 0)
+      .setDisplaySize(300, 536);
+    const title = info.won ? 'Cleared!' : info.caught ? 'Caught out!' : 'Not this time';
+    const why = info.caught
+      ? 'Flicked while being watched!'
+      : info.won
+        ? `Day ${info.day}`
+        : info.myOff
+          ? 'Your own pen fell off.'
+          : 'Out of flicks.';
+    const parts: Phaser.GameObjects.GameObject[] = [
+      paper,
+      handText(this, 180, 200, title, 40, info.caught || !info.won ? '#d0312d' : ink, 700).setOrigin(0.5),
+      handText(this, 180, 260, why, 24, ink).setOrigin(0.5),
+      handText(this, SLIP_HITS.again.x + SLIP_HITS.again.w / 2, SLIP_HITS.again.y + 22, 'Play again', 28, ink, 700).setOrigin(0.5),
+    ];
+    if (info.showBoard)
+      parts.push(
+        handText(this, SLIP_HITS.board.x + SLIP_HITS.board.w / 2, SLIP_HITS.board.y + 22, 'Board', 28, ink, 700).setOrigin(0.5)
+      );
+    // room for the handwriting's overhang (the "!" was clipped)
+    for (const o of parts) if (o instanceof Phaser.GameObjects.Text) o.setPadding(10, 4, 10, 4);
+    return this.add.container(0, 0, parts).setDepth(D.slip);
   }
 
   // ---------- board ----------

@@ -29,4 +29,6 @@ Seams confirmed 2026-11-12 (all five).
 - `?slip=won|lost|caught` shows that result slip at once, for screenshots. It never saves a
   result and its "Post my result" does nothing.
 - `?slowmo=N` slows the display tweens (opening, hit "tak!", slip) N times, for looking at
-  motion frames. The physics is not slowed. `?prof=1` prints the boot timing table.
+  motion frames. The physics is not slowed. `?prof=1` prints the boot timing table, warns in the console
+  when a texture fails to paint (rows starting `FAILED`), and notes which teacher poses
+  existed at the moment of a caught flick.

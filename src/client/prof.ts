@@ -37,8 +37,12 @@ export function mark(name: string): void {
   rows.push({ name, at: Math.round(performance.now()), ms: null });
 }
 
+/** True with `?prof=1`: print the timing table and log failures. */
+export function profOn(): boolean {
+  return new URLSearchParams(window.location.search).has('prof');
+}
+
 export function profReport(): void {
   window.__lbProf = rows;
-  if (new URLSearchParams(window.location.search).has('prof'))
-    console.table(rows);
+  if (profOn()) console.table(rows);
 }

@@ -317,19 +317,34 @@ export function layer(
 ): void {
   const { mask = null, mode = 'multiply', alpha = 1, post } = opts;
   const c = makeCanvas(ctx.canvas.width, ctx.canvas.height);
-  const x = ctx2d(c);
-  x.setTransform(ctx.getTransform());
-  fn(x);
-  if (post) post(x);
-  if (mask) {
-    x.save();
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    x.globalCompositeOperation = 'destination-in';
-    x.fillStyle = x.createPattern(mask, 'repeat') ?? '#000';
-    x.fillRect(0, 0, c.width, c.height);
-    x.restore();
+  try {
+    const x = ctx2d(c);
+    x.setTransform(ctx.getTransform());
+    fn(x);
+    if (post) post(x);
+    if (mask) {
+      x.save();
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.globalCompositeOperation = 'destination-in';
+      x.fillStyle = x.createPattern(mask, 'repeat') ?? '#000';
+      x.fillRect(0, 0, c.width, c.height);
+      x.restore();
+    }
+    blit(ctx, c, mode, alpha);
+  } finally {
+    releaseCanvas(c);
   }
-  blit(ctx, c, mode, alpha);
+}
+
+/**
+ * Free a scratch canvas's pixels now. Mobile WebKit counts every canvas against a fixed
+ * canvas-memory budget until the garbage collector runs; a full-screen scratch layer at
+ * render resolution 3 is 8 MB, so a dozen of them in a row could use the budget up and
+ * make the next getContext('2d') fail.
+ */
+export function releaseCanvas(c: HTMLCanvasElement): void {
+  c.width = 0;
+  c.height = 0;
 }
 
 export function poly(ctx: Ctx, pts: Pt[]): void {

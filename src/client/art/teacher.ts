@@ -1,8 +1,8 @@
 /**
  * Cartoon teachers who peek in from the right edge. One shared construction (face,
  * expressions, outline weight, bubble); each teacher varies hair, skin, clothes, one prop.
- * Built as SVG, rasterised once per mode into a 360x640 overlay canvas with the speech
- * bubble (or "Footsteps..." for the warning) drawn on top.
+ * Built as SVG, rasterised once per mode into an overlay canvas (just the part of the
+ * 360x640 screen that pose covers) with the speech bubble (or "Footsteps...") on top.
  */
 import type { ClassroomId } from '../../shared/day.ts';
 import { C, H, HAND, rad, res, W, worldCanvas, type Ctx } from './core.ts';
@@ -509,23 +509,55 @@ export function caughtLines(caughtLine: string): [string, string] {
   return [caughtLine, ''];
 }
 
+/** How long an SVG may take to decode before we give up on it. */
+const SVG_TIMEOUT_MS = 1500;
+
 function loadSvg(svg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const im = new Image();
-    im.onload = () => resolve(im);
-    im.onerror = () => reject(new Error('teacher art failed to load'));
+    const timer = window.setTimeout(
+      () => reject(new Error('teacher art timed out')),
+      SVG_TIMEOUT_MS
+    );
+    im.onload = () => {
+      window.clearTimeout(timer);
+      resolve(im);
+    };
+    im.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new Error('teacher art failed to load'));
+    };
     im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   });
 }
 
-/** Full-screen overlay for one teacher mode, with bubble or footsteps. */
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * The part of the 360x640 screen each pose can paint, in world units (measured over all
+ * seven teachers and the longest caught line, plus a margin). The overlay canvas covers
+ * only this box, not the whole screen: at render resolution 3 that is about 3.7 MB per
+ * pose instead of 8 MB. Edges are multiples of 4 so they land on whole pixels at every
+ * render resolution (always a multiple of 0.25).
+ */
+export const TEACHER_BOX: Record<TeacherMode, Box> = {
+  // head peeking up at the right, "Footsteps..." along the bottom
+  warning: { x: 96, y: 252, w: W - 96, h: H - 252 },
+  // leaning in from the bottom-right, the bubble above
+  over: { x: 144, y: 164, w: W - 144, h: H - 164 },
+  caught: { x: 144, y: 164, w: W - 144, h: H - 164 },
+};
+
+/** Overlay for one teacher mode, with bubble or footsteps, covering TEACHER_BOX[mode]. */
 export async function teacherCanvas(
   id: ClassroomId,
   mode: TeacherMode,
   caughtLine: string
 ): Promise<HTMLCanvasElement> {
   const im = await loadSvg(teacherSVG(id, mode));
-  const [c, x] = worldCanvas(W, H);
+  const b = TEACHER_BOX[mode];
+  // drawn in world coordinates: the canvas origin sits at the box's top-left
+  const [c, x] = worldCanvas(b.w, b.h, b.x, b.y);
   if (mode === 'warning') x.drawImage(im, 0, 0, W, H);
   else {
     // leaning in: a little smaller, anchored at the bottom-right corner, so the page's

@@ -4,9 +4,9 @@ import { dayNumber } from '../../shared/day.ts';
 import { makeLevel, type Level } from '../../shared/level.ts';
 import type { PieceKind } from '../../shared/pieces.ts';
 import { pickClassroom, type Classroom } from '../classrooms.ts';
-import { builtTX, HAND, res, seedTX, TX } from '../art/core.ts';
+import { builtTX, HAND, releaseCanvas, res, seedTX, TX } from '../art/core.ts';
 import { canvasOf, loadCommon, pixelsOf, saveCommon, type CommonArt, type Pixels } from '../art/cache.ts';
-import { mark, record, timed } from '../prof.ts';
+import { mark, profOn, record, timed } from '../prof.ts';
 import {
   builtWood,
   deskLayers,
@@ -74,6 +74,8 @@ export function putCanvas(
       x.clearRect(0, 0, t.canvas.width, t.canvas.height);
       x.drawImage(canvas, 0, 0);
       t.refresh();
+      // copied into the texture's own canvas: free the fresh one's pixels now
+      releaseCanvas(canvas);
       return;
     }
     tm.remove(key);
@@ -136,16 +138,20 @@ export function bakeCommon(scene: Phaser.Scene, cached: CommonArt | null = null)
   const l = timed('light', lightCanvases);
   scene.textures.addCanvas('light-mul', l.mul);
   scene.textures.addCanvas('light-scr', l.scr);
-  addOnce(scene, 'dim', () => {
+  // tiny flat colours, stretched: the dim behind papers, and plain paper for the fallback
+  // slip (shapes drawn after the blend-mode light overlays do not show in WebGL)
+  const flat = (col: string) => () => {
     const c = document.createElement('canvas');
     c.width = c.height = 4;
     const x = c.getContext('2d');
     if (x) {
-      x.fillStyle = '#140c06';
+      x.fillStyle = col;
       x.fillRect(0, 0, 4, 4);
     }
     return c;
-  });
+  };
+  addOnce(scene, 'dim', flat('#140c06'));
+  addOnce(scene, 'paper', flat('#FBF8EE'));
 }
 
 let artP: Promise<CommonArt | null> | null = null;
@@ -209,51 +215,117 @@ function idle(fn: () => void): void {
   else window.setTimeout(fn, 30);
 }
 
+/** Longest a single bake step may take before the next one goes ahead anyway. */
+const JOB_MS = 1500;
+
+/** Resolve with `p`, or reject after `ms` so one stuck step can never hold up the rest. */
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+    p.then(
+      (v) => {
+        window.clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        window.clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
+    );
+  });
+}
+
+/** A bake step failed: the game carries on; `?prof=1` shows what and why. */
+function failed(what: string, e: unknown): void {
+  const msg = e instanceof Error ? e.message : String(e);
+  mark(`FAILED ${what}: ${msg}`);
+  if (profOn()) console.warn(`[lastbench] ${what} failed:`, e);
+}
+
+const teacherJobs = new Map<string, Promise<boolean>>();
+
 /**
- * Everything not needed for the first frame, one piece per idle slot: the other tally
- * marks and the teacher's three poses (they only appear after the first flick settles).
+ * Paint one teacher pose into a texture, once. Calls for a pose already on its way share
+ * that bake. Resolves true when the texture exists, false if painting failed or timed out
+ * (never rejects).
  */
-export function bakeExtras(
+export function bakeTeacher(
   scene: Phaser.Scene,
-  s: Session,
-  saveArt = false,
-  afterMs = 0
-): void {
-  const jobs: (() => void | Promise<void>)[] = [];
-  for (let i = 1; i <= 3; i++) jobs.push(() => ensureTally(scene, i));
-  const modes: TeacherMode[] = ['warning', 'over', 'caught'];
-  for (const m of modes)
-    jobs.push(async () => {
-      const key = teacherKey(s.room, m);
-      if (scene.textures.exists(key)) return;
-      const t = performance.now();
-      try {
-        const c = await teacherCanvas(s.room.id, m, s.room.caughtLine);
-        if (!scene.textures.exists(key)) scene.textures.addCanvas(key, c);
-      } catch {
-        /* the game still works without the teacher art; Play checks the key */
-      }
-      record(`teacher ${m}`, t);
-    });
+  room: Classroom,
+  mode: TeacherMode
+): Promise<boolean> {
+  const key = teacherKey(room, mode);
+  if (scene.textures.exists(key)) return Promise.resolve(true);
+  const running = teacherJobs.get(key);
+  if (running) return running;
+  const t = performance.now();
+  const job = withTimeout(teacherCanvas(room.id, mode, room.caughtLine), JOB_MS, `teacher ${mode}`)
+    .then((c) => {
+      const game = scene.sys.game as Phaser.Game | undefined;
+      if (!game) return false; // game torn down
+      const tm = game.textures;
+      if (!tm.exists(key)) tm.addCanvas(key, c);
+      record(`teacher ${mode}`, t);
+      return tm.exists(key);
+    })
+    .catch((e: unknown) => {
+      failed(`teacher ${mode}`, e);
+      return false;
+    })
+    .finally(() => teacherJobs.delete(key));
+  teacherJobs.set(key, job);
+  return job;
+}
+
+/**
+ * All three teacher poses, the one you can get caught in first. They must exist before
+ * the teacher's clock starts, so Play waits on this (it always settles, within about
+ * JOB_MS per pose even when painting fails).
+ */
+export async function bakeTeachers(scene: Phaser.Scene, room: Classroom): Promise<boolean> {
+  let ok = true;
+  for (const m of ['caught', 'over', 'warning'] as const)
+    ok = (await bakeTeacher(scene, room, m)) && ok;
+  return ok;
+}
+
+/**
+ * Everything not needed for the first frame and not urgent, one piece per idle slot: the
+ * other tally marks and the art cache save. (The teacher's poses are baked by Play, see
+ * bakeTeachers.) Each step has a time limit and its errors are caught, so one failing
+ * step never stops the ones after it.
+ */
+export function bakeExtras(scene: Phaser.Scene, saveArt = false, afterMs = 0): void {
+  const jobs: { name: string; run: () => void | Promise<void> }[] = [];
+  for (let i = 1; i <= 3; i++) jobs.push({ name: `tally ${i}`, run: () => ensureTally(scene, i) });
   if (saveArt)
-    jobs.push(() => {
-      // keep the slow grain textures for next time
-      const items: Record<string, Pixels> = {};
-      const wood = builtWood();
-      const px = wood ? pixelsOf(wood) : null;
-      if (px) items.wood = px;
-      for (const [k, c] of Object.entries(builtTX() ?? {})) {
-        const p = pixelsOf(c);
-        if (p) items[k] = p;
-      }
-      void saveCommon(woodRes(), items);
+    jobs.push({
+      name: 'art cache save',
+      run: () => {
+        // keep the slow grain textures for next time
+        const items: Record<string, Pixels> = {};
+        const wood = builtWood();
+        const px = wood ? pixelsOf(wood) : null;
+        if (px) items.wood = px;
+        for (const [k, c] of Object.entries(builtTX() ?? {})) {
+          const p = pixelsOf(c);
+          if (p) items[k] = p;
+        }
+        void saveCommon(woodRes(), items);
+      },
     });
   const next = () => {
     const job = jobs.shift();
     if (!job) return;
     idle(() => {
       if (!scene.sys.game) return; // game torn down
-      void Promise.resolve(job()).then(next);
+      let p: Promise<void>;
+      try {
+        p = withTimeout(Promise.resolve(job.run()), JOB_MS, job.name);
+      } catch (e) {
+        p = Promise.reject(e instanceof Error ? e : new Error(String(e)));
+      }
+      void p.catch((e: unknown) => failed(job.name, e)).then(next);
     });
   };
   // start once the opening motion is over, so it stays smooth
