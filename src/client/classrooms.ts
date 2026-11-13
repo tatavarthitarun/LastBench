@@ -41,7 +41,7 @@ export type Classroom = {
   /** Left and right figure in the lower half of the page. */
   figures: [FigureType, FigureType];
   doodle: DoodleType;
-  /** What this country calls the teacher, and the red line when she catches you. */
+  /** What this country calls the teacher, and the red line when they catch you. */
   teacher: string;
   caughtLine: string;
 };
@@ -74,8 +74,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['triangle', 'circle'],
     doodle: 'smiley',
-    teacher: 'Sir',
-    caughtLine: 'Caught by Sir!',
+    teacher: "Ma'am",
+    caughtLine: "Caught by Ma'am!",
   },
   us: {
     id: 'us',
@@ -107,8 +107,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['rect', 'bars'],
     doodle: 'star',
-    teacher: 'the teacher',
-    caughtLine: 'Caught by the teacher!',
+    teacher: 'Mr. Miller',
+    caughtLine: 'Caught by Mr. Miller!',
   },
   jp: {
     id: 'jp',
