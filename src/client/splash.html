@@ -10,18 +10,27 @@
     <title>Last Bench</title>
   </head>
   <body class="app">
-    <main class="cover">
-      <div class="spine"></div>
-      <div class="face">
+    <main class="desk">
+      <div class="book">
+        <div class="spine" aria-hidden="true"></div>
         <h1 class="title">Last Bench</h1>
-        <p class="subtitle" id="today">Today: India classroom 🇮🇳</p>
-        <p class="meta">
-          <span id="day"></span><span id="streak" hidden></span>
-        </p>
-        <p class="line">
-          Flick your pen. Knock theirs off the book. Three flicks.
-        </p>
+        <div class="label">
+          <p class="row">
+            <span class="k">Name:</span><span class="v ink" id="name"></span>
+          </p>
+          <p class="row">
+            <span class="k">Class:</span><span class="v ink" id="today"></span>
+          </p>
+          <p class="row">
+            <span class="k">Subject:</span><span class="v ink">Maths</span>
+          </p>
+          <span class="flag" id="flag" aria-hidden="true"></span>
+        </div>
+        <p class="line">Flick your pen. Knock theirs off the book. Three flicks.</p>
         <button class="start-button" id="start-button">Open the book</button>
+        <div class="star" id="streak" hidden>
+          <span id="streak-n"></span>
+        </div>
       </div>
     </main>
     <script type="module" src="splash.ts" defer></script>

@@ -3,12 +3,8 @@ import { dayNumber } from '../shared/day.ts';
 import type { TodayResponse } from '../shared/api.ts';
 import { CLASSROOMS, pickClassroom } from './classrooms.ts';
 
-const startButton = document.getElementById(
-  'start-button'
-) as HTMLButtonElement;
-const todayEl = document.getElementById('today') as HTMLElement;
-const dayEl = document.getElementById('day') as HTMLElement;
-const streakEl = document.getElementById('streak') as HTMLElement;
+const el = (id: string) => document.getElementById(id) as HTMLElement;
+const startButton = el('start-button') as HTMLButtonElement;
 
 startButton.addEventListener('click', (e) => {
   requestExpandedMode(e, 'game');
@@ -35,15 +31,18 @@ function show(today: TodayResponse | null): void {
     today?.classroom ?? null,
     day
   );
-  const root = document.documentElement.style;
-  root.setProperty('--cover', room.cover);
-  root.setProperty('--spine', room.spine);
-  root.setProperty('--desk', room.desk);
-  todayEl.textContent = `Today: ${room.country} classroom ${room.flag}`;
-  dayEl.textContent = `Day ${day}`;
+  const name = today?.username;
+  el('name').textContent = name && name !== 'anonymous' ? name : '';
+  el('today').textContent = `${room.country} · Day ${day}`;
+  el('flag').textContent = room.flag;
   const streak = today?.me.streak ?? 0;
-  streakEl.hidden = streak <= 0;
-  if (streak > 0) streakEl.textContent = `Your streak ${streak}`;
+  const star = el('streak');
+  star.hidden = streak <= 0;
+  if (streak > 0) {
+    el('streak-n').textContent = String(streak);
+    star.setAttribute('aria-label', `${streak}-day streak`);
+    star.title = `${streak}-day streak`;
+  }
 }
 
 // Show the local answer at once, then upgrade it when the server replies.
