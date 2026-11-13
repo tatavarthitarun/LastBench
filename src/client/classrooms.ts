@@ -134,8 +134,8 @@ export const CLASSROOMS: Record<ClassroomId, Classroom> = {
     ],
     figures: ['rect', 'numberline'],
     doodle: 'cat',
-    teacher: 'sensei',
-    caughtLine: 'Caught by sensei!',
+    teacher: 'Sensei',
+    caughtLine: 'Caught by Sensei!',
   },
   uk: {
     id: 'uk',
