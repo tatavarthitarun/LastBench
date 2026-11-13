@@ -28,3 +28,5 @@ Seams confirmed 2026-11-12 (all five).
 - `?noteacher=1` switches the teacher off; `?teacherphase=over|warning` pins their phase.
 - `?slip=won|lost|caught` shows that result slip at once, for screenshots. It never saves a
   result and its "Post my result" does nothing.
+- `?slowmo=N` slows the display tweens (opening, hit "tak!", slip) N times, for looking at
+  motion frames. The physics is not slowed. `?prof=1` prints the boot timing table.

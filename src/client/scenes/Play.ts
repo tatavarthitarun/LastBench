@@ -10,11 +10,12 @@ import {
 } from '../../shared/teacher.ts';
 import type { Classroom } from '../classrooms.ts';
 import type { TodayResponse } from '../../shared/api.ts';
-import { fetchBoard, postResult, postShare } from '../net';
+import { fetchBoard, postResult, postShare, todayOnce } from '../net';
 import { TODAY_KEY } from './Boot';
 import { res, rot2 } from '../art/core.ts';
-import { mark, profReport } from '../prof.ts';
-import { TALLY_BOX } from '../art/desk.ts';
+import { mark, profReport, timed } from '../prof.ts';
+import { BOOK_TOP, TALLY_BOX } from '../art/desk.ts';
+import { dismissCover } from '../cover.ts';
 import {
   BOARD_HITS,
   boardCanvas,
@@ -25,8 +26,12 @@ import {
 } from '../art/slip.ts';
 import type { TeacherMode } from '../art/teacher.ts';
 import {
-  bakeSession,
+  bakeEssentials,
+  bakeExtras,
+  bookKey,
   deskKey,
+  ensureTally,
+  takeSaveArt,
   handText,
   pieceKey,
   putCanvas,
@@ -46,6 +51,8 @@ type Piece = {
   tight: Phaser.GameObjects.Image;
   soft: Phaser.GameObjects.Image;
   onBook: boolean;
+  /** 0 on the page, 1 held up above it (the drop-in at the start); visual only */
+  lift: number;
 };
 
 const MAX_FLICKS = 3;
@@ -67,6 +74,11 @@ const SOFT_OFF = { x: 3.2, y: 4.6 };
 
 /** Ease-out (close to cubic-bezier(.23,1,.32,1)) for short UI motion. */
 const easeOut = (t: number) => 1 - Math.pow(1 - Phaser.Math.Clamp(t, 0, 1), 4);
+/** The same curve as a tween ease. */
+const EASE = (t: number) => easeOut(t);
+
+/** The book slides up only the first time the game opens, not on "Play again". */
+let opened = false;
 
 const D = {
   desk: 0,
@@ -76,6 +88,7 @@ const D = {
   light: 6,
   teacher: 7,
   hint: 8,
+  fx: 9,
   dim: 10,
   slip: 11,
   slipHit: 12,
@@ -102,6 +115,12 @@ function teacherDev(): TeacherDev {
 function slipDev(): 'won' | 'lost' | 'caught' | null {
   const s = new URLSearchParams(window.location.search).get('slip');
   return s === 'won' || s === 'lost' || s === 'caught' ? s : null;
+}
+
+/** ?slowmo=N slows the display tweens N times, to look at motion frames. Physics is untouched. */
+function slowmo(): number {
+  const n = Number(new URLSearchParams(window.location.search).get('slowmo'));
+  return Number.isFinite(n) && n > 1 ? n : 1;
 }
 
 function reducedMotion(): boolean {
@@ -141,6 +160,9 @@ export class Play extends Phaser.Scene {
   private caughtAt = 0;
   private teacher: Phaser.GameObjects.Image | null = null;
   private ready = false;
+  private gen = 0;
+  private lastHitAt = -1e9;
+  private frozenMs = 0;
 
   constructor() {
     super('Play');
@@ -163,14 +185,36 @@ export class Play extends Phaser.Scene {
     this.teacherDev = teacherDev();
     this.reduced = reducedMotion();
     this.cameras.main.setZoom(res()).centerOn(WORLD_W / 2, WORLD_H / 2);
+    this.tweens.timeScale = 1 / slowmo();
 
     const s = resolveSession(this.registry.get(TODAY_KEY));
     this.today = s.today;
     this.online = this.today !== null;
     this.level = s.level;
     this.room = s.room;
-    // Boot normally paints everything; this only waits if something is missing
-    void bakeSession(this, s).then(() => this.build());
+    // Boot has painted these already; on a restart they are cached
+    bakeEssentials(this, s);
+    const introMs = this.build();
+    bakeExtras(this, s, takeSaveArt(), introMs);
+    const gen = ++this.gen;
+    void todayOnce().then(() => {
+      if (gen === this.gen) this.syncToday();
+    });
+  }
+
+  /**
+   * The server's answer can land after the first frame. Same day and classroom: just note
+   * who is playing. Different (a clock edge at midnight): repaint and start over.
+   */
+  private syncToday() {
+    const s = resolveSession(this.registry.get(TODAY_KEY));
+    if (s.room.id !== this.room.id || s.level.day !== this.level.day) {
+      bakeEssentials(this, s);
+      this.scene.restart();
+      return;
+    }
+    this.today = s.today;
+    this.online = this.today !== null;
   }
 
   private img(x: number, y: number, key: string, depth: number) {
@@ -180,8 +224,10 @@ export class Play extends Phaser.Scene {
       .setDepth(depth);
   }
 
-  private build() {
+  /** Lay out the round; returns how long the opening motion runs, in ms. */
+  private build(): number {
     this.img(0, 0, deskKey(this.room), D.desk).setOrigin(0, 0);
+    const book = this.img(0, BOOK_TOP, bookKey({ level: this.level, room: this.room, today: null }), D.desk).setOrigin(0, 0);
     const { page } = this.level;
     this.tally = this.img(
       page.x + page.w - TALLY_BOX.w - 6,
@@ -209,15 +255,27 @@ export class Play extends Phaser.Scene {
     this.ready = true;
     mark('playable');
     profReport();
+    const introMs = this.intro(book);
+    dismissCover();
+    this.matter.world.on('collisionstart', this.onHit, this);
 
     const slip = slipDev();
     if (slip) {
       this.caught = slip === 'caught';
       this.state = 'done';
       this.showResult(slip === 'won' ? 'won' : 'lost', true);
-      return;
+      return introMs;
     }
-    this.makeHint();
+    // the pull hint waits for the pieces to land (a tween, so ?slowmo slows it too)
+    this.tweens.addCounter({ from: 0, to: 1, duration: introMs, onComplete: () => {
+      if (
+        this.state === 'aim' &&
+        this.flicksUsed === 0 &&
+        !this.aiming &&
+        !this.teacherDev.forced
+      )
+        this.makeHint();
+    } });
     if (this.teacherDev.forced) {
       this.teacherClock = true;
       this.clearHint();
@@ -226,6 +284,7 @@ export class Play extends Phaser.Scene {
     this.input.on('pointermove', this.onMove, this);
     this.input.on('pointerup', this.onUp, this);
     this.input.on('pointerupoutside', this.onUp, this);
+    return introMs;
   }
 
   private myPiece(): Piece {
@@ -251,7 +310,7 @@ export class Play extends Phaser.Scene {
     const soft = this.img(spec.x, spec.y, shadowKey(spec.kind, true), D.shadow);
     const tight = this.img(spec.x, spec.y, shadowKey(spec.kind, false), D.shadow);
     const img = this.img(spec.x, spec.y, pieceKey(spec.kind, rival), D.piece);
-    const piece: Piece = { spec, body, img, tight, soft, onBook: true };
+    const piece: Piece = { spec, body, img, tight, soft, onBook: true, lift: 0 };
     this.syncGfx(piece);
     return piece;
   }
@@ -261,8 +320,169 @@ export class Play extends Phaser.Scene {
     const a = p.body.angle;
     p.img.setPosition(x, y).setRotation(a);
     if (p.spec.kind === 'pen') p.img.setFlipY(litFlip(a));
+    if (p.lift > 0) {
+      // held above the page: a little bigger, the cast shadow further off and fainter
+      const k = 1 + 2.2 * p.lift;
+      p.tight.setPosition(x + TIGHT_OFF.x * k, y + TIGHT_OFF.y * k).setRotation(a);
+      p.soft.setPosition(x + SOFT_OFF.x * k, y + SOFT_OFF.y * k).setRotation(a);
+      p.img.setScale((1 + 0.18 * p.lift) / res());
+      p.tight.setAlpha(1 - p.lift);
+      p.soft.setAlpha(1 - 0.5 * p.lift);
+      return;
+    }
     p.tight.setPosition(x + TIGHT_OFF.x, y + TIGHT_OFF.y).setRotation(a);
     p.soft.setPosition(x + SOFT_OFF.x, y + SOFT_OFF.y).setRotation(a);
+  }
+
+  // ---------- opening ----------
+
+  /**
+   * The book slides up and settles (first open only), then the pieces drop onto the page
+   * one after another. Pure display: the bodies sit still at their places throughout.
+   * Returns when it is done, in ms.
+   */
+  private intro(book: Phaser.GameObjects.Image): number {
+    const BOOK_MS = 300;
+    const DROP_MS = 200;
+    const STAGGER = 60;
+    const slide = !opened;
+    opened = true;
+    const onPage = [book, this.tally];
+    if (slide) {
+      if (this.reduced) {
+        for (const o of onPage) o.setAlpha(0);
+        this.tweens.add({ targets: onPage, alpha: 1, duration: 200 });
+      } else {
+        for (const o of onPage) o.setData('y0', o.y).setY(o.y + 72);
+        this.tweens.addCounter({
+          from: 72,
+          to: 0,
+          duration: BOOK_MS,
+          ease: EASE,
+          onUpdate: (tw) => {
+            const v = tw.getValue() ?? 0;
+            for (const o of onPage) o.setY((o.getData('y0') as number) + v);
+          },
+        });
+      }
+    }
+    const start = slide ? (this.reduced ? 120 : BOOK_MS - 60) : 0;
+    this.pieces.forEach((p, i) => {
+      const parts = [p.img, p.tight, p.soft];
+      for (const o of parts) o.setAlpha(0);
+      const delay = start + i * STAGGER;
+      if (this.reduced) {
+        this.tweens.add({ targets: parts, alpha: 1, duration: 180, delay });
+        return;
+      }
+      p.lift = 1;
+      for (const o of parts) o.setVisible(false).setAlpha(1);
+      this.syncGfx(p);
+      this.tweens.addCounter({
+        from: 1,
+        to: 0,
+        duration: DROP_MS,
+        delay,
+        ease: EASE,
+        onStart: () => {
+          if (p.onBook) for (const o of parts) o.setVisible(true);
+        },
+        onUpdate: (tw) => {
+          p.lift = tw.getValue() ?? 0;
+          if (p.lift < 0.001) p.lift = 0;
+          if (p.onBook) this.syncGfx(p);
+        },
+        onComplete: () => {
+          p.lift = 0;
+          if (!p.onBook) return; // already knocked off: its own exit tween owns it
+          p.img.setScale(1 / res());
+          p.tight.setAlpha(1);
+          p.soft.setAlpha(1);
+          this.syncGfx(p);
+        },
+      });
+    });
+    return start + (this.pieces.length - 1) * STAGGER + DROP_MS;
+  }
+
+  // ---------- hits ----------
+
+  /**
+   * Two pieces meet hard enough: a 50 ms hit-freeze, four graphite flecks and a small
+   * handwritten "tak!". The freeze only pauses the fixed-step world; on resume it skips the
+   * paused time instead of catching up, so every step, and the result, is unchanged.
+   */
+  private onHit(ev: { pairs: { bodyA: Body; bodyB: Body; collision: { supports?: { x: number; y: number }[] } }[] }) {
+    if (this.state !== 'moving') return;
+    for (const pair of ev.pairs) {
+      const a = this.pieces.find((p) => p.body === pair.bodyA);
+      const b = this.pieces.find((p) => p.body === pair.bodyB);
+      if (!a || !b) continue;
+      const dv = Math.hypot(
+        a.body.velocity.x - b.body.velocity.x,
+        a.body.velocity.y - b.body.velocity.y
+      );
+      if (dv < 2.5 || this.time.now - this.lastHitAt < 160) continue;
+      this.lastHitAt = this.time.now;
+      const sp = pair.collision.supports?.[0];
+      const x = sp ? sp.x : (a.body.position.x + b.body.position.x) / 2;
+      const y = sp ? sp.y : (a.body.position.y + b.body.position.y) / 2;
+      this.hitFx(x, y);
+      if (!this.reduced) this.freeze(50);
+      return;
+    }
+  }
+
+  private freeze(ms: number) {
+    const world = this.matter.world;
+    if (!world.enabled) return;
+    world.pause();
+    this.frozenMs += ms;
+    this.time.delayedCall(ms, () => {
+      // forget the paused gap so the runner does not run extra steps to catch up
+      (world.runner as { timeLastTick: number }).timeLastTick = 0;
+      world.resume();
+      this.flickAt += ms; // the safety timeout counts world time
+    });
+  }
+
+  private hitFx(x: number, y: number) {
+    const dur = 250;
+    const tak = handText(this, x + 6, y - 14, 'tak!', 18, '#3a3a3a', 700)
+      .setOrigin(0.5)
+      .setDepth(D.fx)
+      .setRotation(-0.12)
+      .setShadow(0, 0, 'rgba(247,242,228,.95)', 3, false, true);
+    this.tweens.add({
+      targets: tak,
+      y: this.reduced ? tak.y : tak.y - 10,
+      alpha: { from: 1, to: 0 },
+      duration: this.reduced ? 300 : dur,
+      ease: EASE,
+      onComplete: () => tak.destroy(),
+    });
+    if (this.reduced) return;
+    const g = this.add.graphics().setDepth(D.fx);
+    const flecks = [0.4, 1.9, 3.5, 5.0].map((ang, i) => ({
+      ang: ang + (i % 2 ? 0.3 : -0.2),
+      r: i % 2 ? 1.3 : 1.7,
+    }));
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: dur,
+      ease: EASE,
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 1;
+        g.clear();
+        g.fillStyle(GRAPHITE, 1 - t);
+        for (const f of flecks) {
+          const d = 4 + 12 * t;
+          g.fillCircle(x + Math.cos(f.ang) * d, y + Math.sin(f.ang) * d, f.r);
+        }
+      },
+      onComplete: () => g.destroy(),
+    });
   }
 
   // ---------- hint ----------
@@ -417,7 +637,9 @@ export class Play extends Phaser.Scene {
     const speed = len * SPEED_PER_PX;
     this.matter.setVelocity(me.body, (-v.x / len) * speed, (-v.y / len) * speed);
     this.flicksUsed++;
-    this.tally.setTexture(tallyKey(Math.min(3, this.flicksUsed)));
+    const used = Math.min(3, this.flicksUsed);
+    ensureTally(this, used); // normally painted in idle time already
+    this.tally.setTexture(tallyKey(used));
     this.clearHint();
     this.state = 'moving';
     this.calmFrames = 0;
@@ -458,6 +680,7 @@ export class Play extends Phaser.Scene {
   /** Off the page: it tips over the edge, shrinking, and is gone. */
   private dropPiece(p: Piece) {
     p.onBook = false;
+    p.lift = 0;
     this.syncGfx(p);
     this.matter.world.remove(p.body);
     const targets = [p.img, p.tight, p.soft];
@@ -598,8 +821,9 @@ export class Play extends Phaser.Scene {
       showBoard: this.today !== null,
       note: '',
     };
-    const render = () => putCanvas(this, 'slip', slipCanvas(info));
+    const render = () => putCanvas(this, 'slip', timed('slip', () => slipCanvas(info)));
     render();
+    profReport();
 
     this.dim(0.5, D.dim);
     const slip = this.img(0, 0, 'slip', D.slip).setOrigin(0, 0);
@@ -657,7 +881,8 @@ export class Play extends Phaser.Scene {
     this.boardOpen = true;
     const day = this.level.day;
     const me = this.today?.username ?? '';
-    const draw = (v: BoardView) => putCanvas(this, 'board', boardCanvas(v, day));
+    const draw = (v: BoardView) =>
+      putCanvas(this, 'board', timed('board', () => boardCanvas(v, day)));
     draw({ kind: 'loading' });
     // the dim also swallows taps meant for the slip underneath
     const dim = this.dim(0.35, D.board);

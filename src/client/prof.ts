@@ -15,13 +15,21 @@ declare global {
 export function timed<T>(name: string, fn: () => T): T {
   const t = performance.now();
   const r = fn();
-  rows.push({ name, at: Math.round(t), ms: +(performance.now() - t).toFixed(1) });
+  rows.push({
+    name,
+    at: Math.round(t),
+    ms: +(performance.now() - t).toFixed(1),
+  });
   return r;
 }
 
 /** Record a duration measured elsewhere (for async steps). */
 export function record(name: string, since: number): void {
-  rows.push({ name, at: Math.round(since), ms: +(performance.now() - since).toFixed(1) });
+  rows.push({
+    name,
+    at: Math.round(since),
+    ms: +(performance.now() - since).toFixed(1),
+  });
 }
 
 /** Note a moment (no duration). */
@@ -31,5 +39,6 @@ export function mark(name: string): void {
 
 export function profReport(): void {
   window.__lbProf = rows;
-  if (new URLSearchParams(window.location.search).has('prof')) console.table(rows);
+  if (new URLSearchParams(window.location.search).has('prof'))
+    console.table(rows);
 }

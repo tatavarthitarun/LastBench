@@ -4,9 +4,13 @@ import { WORLD_H, WORLD_W } from '../shared/level.ts';
 import { setRes } from './art/core.ts';
 import { Boot } from './scenes/Boot';
 import { Play } from './scenes/Play';
+import { startArtCache } from './scenes/bake.ts';
 import { mark } from './prof.ts';
+import { todayOnce } from './net.ts';
 
 mark('script start');
+// ask the server for today right away; the desk is painted while it answers
+void todayOnce();
 
 /**
  * Render resolution: backing-store pixels per world unit. The world stays 360x640; the
@@ -38,6 +42,8 @@ export function renderRes(): number {
 
 const R = renderRes();
 setRes(R);
+startArtCache();
+mark(`res ${R}`);
 
 const config: Phaser.Types.Core.GameConfig = {
   type: AUTO,

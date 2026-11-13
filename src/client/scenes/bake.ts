@@ -2,11 +2,20 @@ import type * as Phaser from 'phaser';
 import type { TodayResponse } from '../../shared/api.ts';
 import { dayNumber } from '../../shared/day.ts';
 import { makeLevel, type Level } from '../../shared/level.ts';
-import { PIECE_KINDS } from '../../shared/pieces.ts';
+import type { PieceKind } from '../../shared/pieces.ts';
 import { pickClassroom, type Classroom } from '../classrooms.ts';
-import { HAND, res, TX } from '../art/core.ts';
+import { builtTX, HAND, res, seedTX, TX } from '../art/core.ts';
+import { canvasOf, loadCommon, pixelsOf, saveCommon, type CommonArt, type Pixels } from '../art/cache.ts';
 import { mark, record, timed } from '../prof.ts';
-import { deskCanvas, lightCanvases, tallyCanvas } from '../art/desk.ts';
+import {
+  builtWood,
+  deskLayers,
+  lightCanvases,
+  seedWood,
+  tallyCanvas,
+  woodCanvas,
+  woodRes,
+} from '../art/desk.ts';
 import { pieceCanvas, shadowCanvas } from '../art/pieces.ts';
 import { teacherCanvas, type TeacherMode } from '../art/teacher.ts';
 
@@ -38,6 +47,7 @@ export function resolveSession(reg: TodayResponse | null | undefined): Session {
 }
 
 export const deskKey = (room: Classroom) => `desk-${room.id}`;
+export const bookKey = (s: Session) => `book-${s.room.id}-${s.level.day}`;
 export const teacherKey = (room: Classroom, mode: TeacherMode) =>
   `teacher-${room.id}-${mode}`;
 export const pieceKey = (kind: string, rival: boolean) =>
@@ -99,30 +109,33 @@ export async function loadFonts(): Promise<void> {
   }
 }
 
-/** Paint every texture the Play scene needs for this session. Cached across restarts. */
-export async function bakeSession(
-  scene: Phaser.Scene,
-  s: Session
-): Promise<void> {
-  if (!scene.textures.exists(deskKey(s.room))) mark('bake start');
-  timed('textures (TX)', TX);
-  addOnce(scene, deskKey(s.room), () => timed('desk total', () => deskCanvas(s.room, s.level.page)));
-  if (!scene.textures.exists('light-mul')) {
-    const l = timed('light', lightCanvases);
-    scene.textures.addCanvas('light-mul', l.mul);
-    scene.textures.addCanvas('light-scr', l.scr);
+/** Piece kinds on today's desk (only these are painted). */
+function kindsOf(s: Session): PieceKind[] {
+  return [...new Set(s.level.pieces.map((p) => p.kind))];
+}
+
+/**
+ * Textures that do not depend on the day: paper and pencil grain, the wood, the window
+ * light. Painted while the server answers, so the network wait is not wasted.
+ */
+export function bakeCommon(scene: Phaser.Scene, cached: CommonArt | null = null): void {
+  if (scene.textures.exists('light-mul')) return;
+  if (cached) {
+    timed('restore cached art', () => {
+      const tiles: Record<string, HTMLCanvasElement | null> = {};
+      for (const [k, p] of Object.entries(cached.items))
+        if (k !== 'wood') tiles[k] = canvasOf(p);
+      seedTX(tiles);
+      const w = cached.items.wood;
+      const c = w ? canvasOf(w) : null;
+      if (c) seedWood(c);
+    });
   }
-  timed('pieces+shadows', () => {
-    for (const kind of PIECE_KINDS) {
-      addOnce(scene, pieceKey(kind, true), () => pieceCanvas(kind, true));
-      addOnce(scene, shadowKey(kind, true), () => shadowCanvas(kind, true));
-      addOnce(scene, shadowKey(kind, false), () => shadowCanvas(kind, false));
-    }
-    addOnce(scene, pieceKey('pen', false), () => pieceCanvas('pen', false));
-  });
-  timed('tallies', () => {
-    for (let i = 0; i <= 3; i++) addOnce(scene, tallyKey(i), () => tallyCanvas(i));
-  });
+  timed('textures (TX)', TX);
+  timed('wood', woodCanvas);
+  const l = timed('light', lightCanvases);
+  scene.textures.addCanvas('light-mul', l.mul);
+  scene.textures.addCanvas('light-scr', l.scr);
   addOnce(scene, 'dim', () => {
     const c = document.createElement('canvas');
     c.width = c.height = 4;
@@ -133,24 +146,118 @@ export async function bakeSession(
     }
     return c;
   });
+}
+
+let artP: Promise<CommonArt | null> | null = null;
+let saveArt = false;
+
+/** Look up the per-viewer art cache; call as early as possible (needs the resolution). */
+export function startArtCache(): void {
+  artP ??= loadCommon(woodRes());
+}
+
+/** bakeCommon, using the art cache when it has this build's textures. */
+export async function bakeCommonCached(scene: Phaser.Scene): Promise<void> {
+  if (scene.textures.exists('light-mul')) return;
+  const t = performance.now();
+  const art = artP ? await artP : null;
+  record(art ? 'art cache hit' : 'art cache miss', t);
+  bakeCommon(scene, art);
+  saveArt = !art;
+}
+
+/** True once, if the grain textures were painted fresh and should be cached. */
+export function takeSaveArt(): boolean {
+  const v = saveArt;
+  saveArt = false;
+  return v;
+}
+
+/** What the first frame needs: the desk and today's page, today's pieces, the tally. */
+export function bakeEssentials(scene: Phaser.Scene, s: Session): void {
+  if (!scene.textures.exists(deskKey(s.room)) || !scene.textures.exists(bookKey(s))) {
+    mark('bake start');
+    bakeCommon(scene);
+    const d = timed('desk + page', () => deskLayers(s.room, s.level.page));
+    if (scene.textures.exists(deskKey(s.room))) scene.textures.remove(deskKey(s.room));
+    scene.textures.addCanvas(deskKey(s.room), d.base);
+    scene.textures.addCanvas(bookKey(s), d.book);
+  }
+  timed('pieces+shadows', () => {
+    for (const kind of kindsOf(s)) {
+      const rival = s.level.pieces.some((p) => p.kind === kind && p.owner === 'rival');
+      if (rival) addOnce(scene, pieceKey(kind, true), () => pieceCanvas(kind, true));
+      addOnce(scene, shadowKey(kind, true), () => shadowCanvas(kind, true));
+      addOnce(scene, shadowKey(kind, false), () => shadowCanvas(kind, false));
+    }
+    addOnce(scene, pieceKey('pen', false), () => pieceCanvas('pen', false));
+  });
+  ensureTally(scene, 0);
+  mark('bake end');
+}
+
+export function ensureTally(scene: Phaser.Scene, used: number): void {
+  addOnce(scene, tallyKey(used), () => tallyCanvas(used));
+}
+
+/** Run `fn` when the browser is idle (or soon), so it never delays a frame much. */
+function idle(fn: () => void): void {
+  const w = window as Window & {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+  };
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(fn, { timeout: 400 });
+  else window.setTimeout(fn, 30);
+}
+
+/**
+ * Everything not needed for the first frame, one piece per idle slot: the other tally
+ * marks and the teacher's three poses (they only appear after the first flick settles).
+ */
+export function bakeExtras(
+  scene: Phaser.Scene,
+  s: Session,
+  saveArt = false,
+  afterMs = 0
+): void {
+  const jobs: (() => void | Promise<void>)[] = [];
+  for (let i = 1; i <= 3; i++) jobs.push(() => ensureTally(scene, i));
   const modes: TeacherMode[] = ['warning', 'over', 'caught'];
-  const tt = performance.now();
-  await Promise.all(
-    modes.map(async (m) => {
+  for (const m of modes)
+    jobs.push(async () => {
       const key = teacherKey(s.room, m);
       if (scene.textures.exists(key)) return;
+      const t = performance.now();
       try {
-        scene.textures.addCanvas(
-          key,
-          await teacherCanvas(s.room.id, m, s.room.caughtLine)
-        );
+        const c = await teacherCanvas(s.room.id, m, s.room.caughtLine);
+        if (!scene.textures.exists(key)) scene.textures.addCanvas(key, c);
       } catch {
-        /* the game still works without her art; Play checks the key */
+        /* the game still works without the teacher art; Play checks the key */
       }
-    })
-  );
-  record('teachers', tt);
-  mark('bake end');
+      record(`teacher ${m}`, t);
+    });
+  if (saveArt)
+    jobs.push(() => {
+      // keep the slow grain textures for next time
+      const items: Record<string, Pixels> = {};
+      const wood = builtWood();
+      const px = wood ? pixelsOf(wood) : null;
+      if (px) items.wood = px;
+      for (const [k, c] of Object.entries(builtTX() ?? {})) {
+        const p = pixelsOf(c);
+        if (p) items[k] = p;
+      }
+      void saveCommon(woodRes(), items);
+    });
+  const next = () => {
+    const job = jobs.shift();
+    if (!job) return;
+    idle(() => {
+      if (!scene.sys.game) return; // game torn down
+      void Promise.resolve(job()).then(next);
+    });
+  };
+  // start once the opening motion is over, so it stays smooth
+  window.setTimeout(next, afterMs);
 }
 
 /** Plain Phaser text in the handwriting font, crisp at the render resolution. */

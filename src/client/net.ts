@@ -37,6 +37,13 @@ async function call<T>(
 }
 
 export const fetchToday = () => call<TodayResponse>('/api/today', 'GET');
+
+let todayP: Promise<Reply<TodayResponse>> | null = null;
+/** The first /api/today call, started as early as possible and shared. */
+export function todayOnce(): Promise<Reply<TodayResponse>> {
+  todayP ??= fetchToday();
+  return todayP;
+}
 export const postResult = (day: number, won: boolean) =>
   call<ResultResponse>('/api/result', 'POST', { day, won });
 export const fetchBoard = () => call<BoardResponse>('/api/board', 'GET');

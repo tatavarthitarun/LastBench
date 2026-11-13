@@ -54,11 +54,19 @@ const ROW = 22;
 
 let WOOD: HTMLCanvasElement | null = null;
 
+/** Wood is soft: 2 px per unit is plenty even on 3x screens and keeps boot fast. */
+export const woodRes = (): number => Math.min(res(), 2);
+/** The wood if painted (for the per-viewer cache). */
+export const builtWood = (): HTMLCanvasElement | null => WOOD;
+/** Use a cached wood canvas instead of painting it. */
+export function seedWood(c: HTMLCanvasElement): void {
+  if (!WOOD && c.width === Math.round(W * woodRes())) WOOD = c;
+}
+
 /** Wood grain, varnish sheen, scratches and dents. Built once (it is the slow part). */
-function woodCanvas(): HTMLCanvasElement {
+export function woodCanvas(): HTMLCanvasElement {
   if (WOOD) return WOOD;
-  // grain is soft; 2x is plenty even on 3x screens and keeps boot fast on phones
-  const R = Math.min(res(), 2);
+  const R = woodRes();
   const w = Math.round(W * R);
   const h = Math.round(H * R);
   const c = makeCanvas(w, h);
@@ -96,27 +104,55 @@ function woodCanvas(): HTMLCanvasElement {
     }
     return ramp[ramp.length - 1]![1];
   };
+  // the colour ramp as a lookup table (1/1024 steps are well below one colour level)
+  const LUT_N = 1024;
+  const lut = new Uint8ClampedArray((LUT_N + 1) * 3);
+  for (let q = 0; q <= LUT_N; q++) {
+    const col = rc(q / LUT_N);
+    lut[q * 3] = col[0];
+    lut[q * 3 + 1] = col[1];
+    lut[q * 3 + 2] = col[2];
+  }
   const knots = [
     { x: 316, y: 58, r: 6.5 },
     { x: 8, y: 286, r: 5.5 },
     { x: 58, y: 612, r: 5 },
     { x: 352, y: 452, r: 4.5 },
   ];
+  // The broad fields (grain bend, figure, streaks, colour drift) change slowly across the
+  // board, so each row samples them every STEP units and blends; only the pores are per pixel.
+  const STEP = 8;
+  const nS = Math.ceil(W / STEP) + 2;
+  const fA = new Float32Array(nS);
+  const fV = new Float32Array(nS);
+  const fS = new Float32Array(nS);
+  const fB = new Float32Array(nS);
+  const near = knots.map((k) => k.r * 7.4); // beyond this a knot's pull is < 0.003
   for (let j = 0; j < h; j++) {
     const y = j / R;
+    for (let s = 0; s < nS; s++) {
+      const xx = s * STEP;
+      fA[s] = n1.fbm(xx * 0.0028, y * 0.006, 3);
+      fV[s] = n2.fbm(xx * 0.005, y * 0.04, 3);
+      fS[s] = n3.fbm(xx * 0.003, y * 0.42, 3);
+      fB[s] = n5.fbm(xx * 0.008, y * 0.012, 2);
+    }
     for (let i = 0; i < w; i++) {
       const xx = i / R;
-      const gy =
-        y +
-        22 * (n1.fbm(xx * 0.0028, y * 0.006, 3) - 0.5) +
-        2.2 * Math.sin(xx * 0.012 + y * 0.004);
+      const u = xx / STEP;
+      const s0 = u | 0;
+      const t0 = u - s0;
+      const a0 = fA[s0]!;
+      const gy = y + 22 * (a0 + (fA[s0 + 1]! - a0) * t0 - 0.5) + 2.2 * Math.sin(xx * 0.012 + y * 0.004);
       let v =
         Math.sqrt((gy - 64) * (gy - 64) + ((xx - 440) * 0.1) ** 2) / 7.5 +
-        1.1 * n2.fbm(xx * 0.005, y * 0.04, 3);
+        1.1 * (fV[s0]! + (fV[s0 + 1]! - fV[s0]!) * t0);
       let kc = 0;
-      for (const k of knots) {
+      for (let q = 0; q < knots.length; q++) {
+        const k = knots[q]!;
         const dx = (xx - k.x) / 2.4;
         const dy = gy - k.y;
+        if (Math.abs(dx) > near[q]! || Math.abs(dy) > near[q]!) continue;
         const dd = Math.sqrt(dx * dx + dy * dy);
         const inf = Math.exp(-(dd * dd) / (k.r * k.r * 9));
         if (inf > 0.003) {
@@ -127,18 +163,18 @@ function woodCanvas(): HTMLCanvasElement {
       const f = v - Math.floor(v);
       const late =
         f < 0.7 ? 0 : f < 0.94 ? Math.pow((f - 0.7) / 0.24, 1.6) : (1 - f) / 0.06;
-      const streak = n3.fbm(xx * 0.003, y * 0.42, 3);
+      const streak = fS[s0]! + (fS[s0 + 1]! - fS[s0]!) * t0;
       const pn = n4(xx * 0.5, y * 2.8);
       const pore = pn > 0.74 ? (pn - 0.74) * 3.8 : 0;
-      const big = n5.fbm(xx * 0.008, y * 0.012, 2);
+      const big = fB[s0]! + (fB[s0 + 1]! - fB[s0]!) * t0;
       let t =
         0.6 + 0.62 * (streak - 0.5) - 0.3 * late - 0.4 * pore + 0.3 * (big - 0.5);
       t -= 0.6 * kc * kc + 0.12 * kc;
-      const col = rc(t);
+      const li = ((t < 0 ? 0 : t > 1 ? 1 : t) * LUT_N + 0.5) | 0;
       const k = (j * w + i) * 4;
-      d[k] = col[0];
-      d[k + 1] = col[1];
-      d[k + 2] = col[2];
+      d[k] = lut[li * 3]!;
+      d[k + 1] = lut[li * 3 + 1]!;
+      d[k + 2] = lut[li * 3 + 2]!;
       d[k + 3] = 255;
     }
   }
@@ -939,11 +975,21 @@ function book(ctx: Ctx, room: Classroom, page: PageRect): void {
   ctx.restore();
 }
 
-/** Whole desk with the day's page, without pieces, tally or light. */
-export function deskCanvas(room: Classroom, page: PageRect): HTMLCanvasElement {
+/** Top of the book layer in world units (just above the tape on the page's top edge). */
+export const BOOK_TOP = 40;
+
+/**
+ * The desk in two layers so the book can slide in on its own: the base (wood, pencil,
+ * the classroom's desk item, ruler) and the book with the day's page and the place tape.
+ * The book layer covers world y from BOOK_TOP down to the bottom edge.
+ */
+export function deskLayers(
+  room: Classroom,
+  page: PageRect
+): { base: HTMLCanvasElement; book: HTMLCanvasElement } {
   seedStream(1001);
   const [c, x] = worldCanvas(W, H);
-  x.drawImage(timed('wood', woodCanvas), 0, 0, W, H);
+  x.drawImage(woodCanvas(), 0, 0, W, H);
   // each classroom's desk is a slightly different wood
   x.save();
   x.globalCompositeOperation = 'soft-light';
@@ -954,13 +1000,12 @@ export function deskCanvas(room: Classroom, page: PageRect): HTMLCanvasElement {
   timed('props', () => {
     pencilProp(x);
     tin(x);
-  });
-  timed('book page', () => book(x, room, page));
-  timed('ruler+tape', () => {
     ruler(x);
-    tape(x, room.place, page.y - 4);
   });
-  return c;
+  const [b, bx] = worldCanvas(W, H - BOOK_TOP, 0, BOOK_TOP);
+  timed('book page', () => book(bx, room, page));
+  timed('tape', () => tape(bx, room.place, page.y - 4));
+  return { base: c, book: b };
 }
 
 /** Tally box (world 96 x 30): "flicks" and three pencil strokes, used ones struck out. */

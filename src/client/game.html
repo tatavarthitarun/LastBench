@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preload" href="/fonts/Caveat.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="stylesheet" href="game.css" />
     <title>Last Bench</title>
   </head>
@@ -10,6 +11,16 @@
   <body>
     <div id="app">
       <div id="game-container"></div>
+    </div>
+    <!-- painted before any script runs, so the view is never blank while the desk bakes -->
+    <div id="cover" aria-live="polite">
+      <div class="frame">
+        <div class="closed-book">
+          <div class="spine" aria-hidden="true"></div>
+          <p class="title">Last Bench</p>
+          <p class="opening">Opening the book…</p>
+        </div>
+      </div>
     </div>
     <script type="module" src="game.ts"></script>
   </body>

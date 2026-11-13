@@ -63,8 +63,8 @@ export type NoiseFn = ((x: number, y: number, per?: number) => number) & {
 
 export function Noise(seed: number): NoiseFn {
   const r = RNG(seed);
-  const p: number[] = new Array<number>(512).fill(0);
-  const g: number[] = new Array<number>(256).fill(0);
+  const p = new Uint8Array(512);
+  const g = new Float64Array(256);
   for (let i = 0; i < 256; i++) {
     p[i] = i;
     g[i] = r();
@@ -166,12 +166,8 @@ export function blit(
   ctx.restore();
 }
 
-type TileFn = (
-  i: number,
-  j: number,
-  n: NoiseFn,
-  r: () => number
-) => [number, number, number, number];
+/** Fills `o` with the pixel's [r, g, b, a] (one shared array, no allocation per pixel). */
+type TileFn = (i: number, j: number, n: NoiseFn, r: () => number, o: number[]) => void;
 
 function tile(size: number, seed: number, fn: TileFn): HTMLCanvasElement {
   const c = makeCanvas(size, size);
@@ -180,18 +176,26 @@ function tile(size: number, seed: number, fn: TileFn): HTMLCanvasElement {
   const d = id.data;
   const n = Noise(seed);
   const r = RNG(seed + 1);
+  const o = [0, 0, 0, 0];
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++) {
       const k = (j * size + i) * 4;
-      const v = fn(i, j, n, r);
-      d[k] = v[0];
-      d[k + 1] = v[1];
-      d[k + 2] = v[2];
-      d[k + 3] = v[3];
+      fn(i, j, n, r, o);
+      d[k] = o[0]!;
+      d[k + 1] = o[1]!;
+      d[k + 2] = o[2]!;
+      d[k + 3] = o[3]!;
     }
   x.putImageData(id, 0, 0);
   return c;
 }
+
+const set = (o: number[], a: number, b: number, c: number, d: number): void => {
+  o[0] = a;
+  o[1] = b;
+  o[2] = c;
+  o[3] = d;
+};
 
 /** A repeating pattern drawn at device pixels, whatever the current transform. */
 export function devPat(ctx: Ctx, t: HTMLCanvasElement): CanvasPattern | string {
@@ -216,45 +220,61 @@ type Textures = {
 };
 let TXC: Textures | null = null;
 
+const TX_NAMES = ['paper', 'pencil', 'ink', 'hl', 'speck', 'stamp', 'foil'] as const;
+
+/** The grain tiles if built (for the per-viewer cache). */
+export function builtTX(): Record<string, HTMLCanvasElement> | null {
+  return TXC ? { ...TXC } : null;
+}
+
+/** Use cached grain tiles instead of painting them. Ignored unless all are present. */
+export function seedTX(tiles: Record<string, HTMLCanvasElement | null>): void {
+  if (TXC || !TX_NAMES.every((k) => tiles[k])) return;
+  const t = tiles as Record<(typeof TX_NAMES)[number], HTMLCanvasElement>;
+  TXC = {
+    paper: t.paper,
+    pencil: t.pencil,
+    ink: t.ink,
+    hl: t.hl,
+    speck: t.speck,
+    stamp: t.stamp,
+    foil: t.foil,
+  };
+}
+
 /** Small tiling textures (paper tooth, graphite grain, ink, highlighter, ...), built once. */
 export function TX(): Textures {
   if (TXC) return TXC;
   const S = 256;
   TXC = {
-    paper: tile(512, 3, (i, j, n, r) => {
+    paper: tile(512, 3, (i, j, n, r, o) => {
       const f = n.fbm(i / 32, j / 32, 4, 16);
       const v = 250 - 14 * f - 7 * r() - (r() < 0.004 ? 22 : 0);
-      return [v + 3, v + 1, v - 4, 255];
+      set(o, v + 3, v + 1, v - 4, 255);
     }),
-    pencil: tile(S, 5, (i, j, n, r) => {
+    pencil: tile(S, 5, (i, j, n, r, o) => {
       const tooth = n.fbm(i / 2.2, j / 2.2, 2, 128);
-      return [0, 0, 0, 255 * cl(0.15 + 1.1 * tooth * 0.9 + 0.35 * r() - 0.1)];
+      set(o, 0, 0, 0, 255 * cl(0.15 + 1.1 * tooth * 0.9 + 0.35 * r() - 0.1));
     }),
-    ink: tile(S, 7, (i, j, n, r) => [
-      0,
-      0,
-      0,
-      255 * cl(0.8 + 0.25 * n(i / 3, j / 3, 64) + 0.1 * r() - 0.05),
-    ]),
-    hl: tile(S, 9, (i, j, n, r) => [
-      0,
-      0,
-      0,
-      255 * cl(0.86 + 0.2 * n(i / 40, j / 1.6, 8) + 0.06 * r()),
-    ]),
-    speck: tile(S, 13, (_i, _j, _n, r) => {
+    ink: tile(S, 7, (i, j, n, r, o) =>
+      set(o, 0, 0, 0, 255 * cl(0.8 + 0.25 * n(i / 3, j / 3, 64) + 0.1 * r() - 0.05))
+    ),
+    hl: tile(S, 9, (i, j, n, r, o) =>
+      set(o, 0, 0, 0, 255 * cl(0.86 + 0.2 * n(i / 40, j / 1.6, 8) + 0.06 * r()))
+    ),
+    speck: tile(S, 13, (_i, _j, _n, r, o) => {
       const d = r() < 0.012 ? 60 : 0;
       const v = 245 - d - 8 * r();
-      return [v, v - 1, v - 4, 255];
+      set(o, v, v - 1, v - 4, 255);
     }),
-    stamp: tile(S, 17, (i, j, n, r) => {
+    stamp: tile(S, 17, (i, j, n, r, o) => {
       const f = n.fbm(i / 18, j / 18, 3, 16);
       const sp = r();
-      return [0, 0, 0, 255 * cl((f - 0.2) * 3.6) * (sp < 0.04 ? 0.3 : 1)];
+      set(o, 0, 0, 0, 255 * cl((f - 0.2) * 3.6) * (sp < 0.04 ? 0.3 : 1));
     }),
-    foil: tile(128, 19, (i, j, n, r) => {
+    foil: tile(128, 19, (i, j, n, r, o) => {
       const v = 200 + 40 * n(i / 3, j / 3, 64) + 15 * r();
-      return [v, v, v, 255];
+      set(o, v, v, v, 255);
     }),
   };
   return TXC;
