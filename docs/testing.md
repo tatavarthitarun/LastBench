@@ -22,3 +22,9 @@ Seams confirmed 2026-11-12 (all five).
 - Unit: `npm run test:unit`
 - Types: `npm run test:types`
 - Lint: `npm run lint`
+
+## URL test seams (client, dev only)
+- `?day=N` plays day N offline (never saves). `?room=xx` picks the classroom.
+- `?noteacher=1` switches the teacher off; `?teacherphase=over|warning` pins their phase.
+- `?slip=won|lost|caught` shows that result slip at once, for screenshots. It never saves a
+  result and its "Post my result" does nothing.
