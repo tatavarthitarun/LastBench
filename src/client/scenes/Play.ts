@@ -42,6 +42,9 @@ import {
   tallyKey,
   teacherKey,
 } from './bake.ts';
+import { drawAimLine, GRAPHITE, MAX_PULL } from './aim.ts';
+import { Tutorial, tutorialDone, tutorialWanted } from './tutorial.ts';
+import { goalLine } from '../../shared/goal.ts';
 
 type Body = ReturnType<Phaser.Physics.Matter.Factory['rectangle']>;
 type State = 'aim' | 'moving' | 'done';
@@ -59,16 +62,14 @@ type Piece = {
 
 const MAX_FLICKS = 3;
 const GRAB_RADIUS = 46;
-const MAX_PULL = 110;
 const MIN_PULL = 10;
 const SPEED_PER_PX = 0.15; // matter px per step, per px of pull (max ~16.5, keeps tunnelling away)
 const CALM_FRAMES = 10;
+const INK_BLUE = 0x1f3f99;
+/** Idle time before the tutorial hand shows again (it stops on any touch). */
+const TUTORIAL_IDLE_MS = 4000;
 const SAFETY_MS = 6000;
 
-const GRAPHITE = 0x3a3a3a;
-const HL = 0xf5d547;
-const HL_EDGE = 0xe0ad12;
-const PAPER = 0xf7f2e4;
 
 /** Shadow offsets in world space (light from the top-left). */
 const TIGHT_OFF = { x: 0.6, y: 0.9 };
@@ -150,6 +151,10 @@ export class Play extends Phaser.Scene {
   private calmFrames = 0;
   private flickAt = 0;
   private hintObjs: Phaser.GameObjects.GameObject[] = [];
+  /** The first-flick hand, while it may still be shown this round. */
+  private tutorial: Tutorial | null = null;
+  /** Scene time of the last touch, for bringing the hand back when idle. */
+  private lastInputAt = -1e9;
   private today: TodayResponse | null = null;
   private online = false;
   private boardOpen = false;
@@ -179,6 +184,8 @@ export class Play extends Phaser.Scene {
     this.aiming = false;
     this.calmFrames = 0;
     this.hintObjs = [];
+    this.tutorial = null;
+    this.lastInputAt = -1e9;
     this.teacherMs = 0;
     this.teacherClock = false;
     this.caught = false;
@@ -495,40 +502,87 @@ export class Play extends Phaser.Scene {
 
   // ---------- hint ----------
 
+  /**
+   * Before the first flick: a soft glowing ring round your pen, today's goal and how to
+   * flick at the bottom, and (until you have flicked once, ever) the demonstrating hand.
+   */
   private makeHint() {
     const me = this.myPiece();
     const ring = this.add.graphics().setDepth(D.aim);
+    // a soft glow in your pen's ink blue, then the pencil ring
+    ring.lineStyle(16, INK_BLUE, 0.08);
+    ring.strokeCircle(0, 0, 42);
+    ring.lineStyle(8, INK_BLUE, 0.14);
+    ring.strokeCircle(0, 0, 42);
     ring.lineStyle(2, GRAPHITE, 0.75);
     ring.strokeCircle(0, 0, 42);
     ring.setPosition(me.body.position.x, me.body.position.y);
-    if (this.reduced) ring.setAlpha(0.7);
+    if (this.reduced) ring.setAlpha(0.8);
     else
       this.tweens.add({
         targets: ring,
-        scale: { from: 0.9, to: 1.1 },
-        alpha: { from: 0.9, to: 0.3 },
-        duration: 900,
+        scale: { from: 0.9, to: 1.12 },
+        alpha: { from: 0.95, to: 0.35 },
+        duration: 1100,
+        ease: 'Sine.easeInOut',
         yoyo: true,
         repeat: -1,
       });
-    const line = handText(
-      this,
-      WORLD_W / 2,
-      616,
-      'Pull back on your blue pen and let go',
-      21,
-      '#f7f2e4'
-    )
-      .setOrigin(0.5)
-      .setDepth(D.hint)
-      .setShadow(0, 1, 'rgba(0,0,0,.7)', 4, false, true);
-    this.hintObjs = [ring, line];
+    const rivals = this.level.pieces.filter((p) => p.owner === 'rival').map((p) => p.kind);
+    const goal = this.bottomLine(goalLine(rivals), 600, 22, 700);
+    const how = this.bottomLine('Pull back on your blue pen and let go', 624, 18, 600);
+    this.hintObjs = [ring, goal, how];
+    if (tutorialWanted()) {
+      const target = this.pieces
+        .filter((p) => p.spec.owner === 'rival')
+        .sort(
+          (p, q) =>
+            Phaser.Math.Distance.Between(p.body.position.x, p.body.position.y, me.body.position.x, me.body.position.y) -
+            Phaser.Math.Distance.Between(q.body.position.x, q.body.position.y, me.body.position.x, me.body.position.y)
+        )[0];
+      this.tutorial = new Tutorial(this, {
+        pen: {
+          x: me.body.position.x,
+          y: me.body.position.y,
+          angle: me.body.angle,
+          flipY: me.img.flipY,
+          key: pieceKey('pen', false),
+        },
+        target: target ? { x: target.body.position.x, y: target.body.position.y } : null,
+        reduced: this.reduced,
+        // under the goal text, so the words stay readable as the hand passes
+        depth: D.aim + 0.2,
+      });
+    }
   }
 
-  private clearHint() {
+  /** Handwriting at the bottom of the screen, shrunk to fit the width if it must. */
+  private bottomLine(s: string, y: number, size: number, weight: number) {
+    const t = handText(this, WORLD_W / 2, y, s, size, '#f7f2e4', weight)
+      .setOrigin(0.5)
+      .setDepth(D.hint)
+      .setShadow(0, 1, 'rgba(0,0,0,.75)', 4, false, true);
+    for (let f = size - 1; t.displayWidth > WORLD_W - 20 && f >= 16; f--) t.setFontSize(f);
+    return t;
+  }
+
+  /** Off the screen, at once or with a short fade (after the first flick). */
+  private clearHint(fade = false) {
+    this.tutorial?.stop();
+    this.tutorial = null;
     for (const o of this.hintObjs) {
       this.tweens.killTweensOf(o);
-      o.destroy();
+      if (fade && !this.reduced) {
+        this.tweens.add({
+          targets: o,
+          alpha: 0,
+          duration: 250,
+          ease: EASE,
+          onComplete: () => o.destroy(),
+        });
+      } else if (fade) {
+        this.tweens.add({ targets: o, alpha: 0, duration: 200, onComplete: () => o.destroy() });
+      } else o.destroy();
     }
     this.hintObjs = [];
   }
@@ -536,6 +590,9 @@ export class Play extends Phaser.Scene {
   // ---------- input ----------
 
   private onDown(pointer: Phaser.Input.Pointer) {
+    // any touch stops the demonstrating hand at once; it comes back after a pause
+    this.lastInputAt = this.time.now;
+    this.tutorial?.stop();
     if (this.state !== 'aim' || !this.ready) return;
     const me = this.myPiece();
     const d = Phaser.Math.Distance.Between(
@@ -551,6 +608,7 @@ export class Play extends Phaser.Scene {
   }
 
   private onMove(pointer: Phaser.Input.Pointer) {
+    if (pointer.isDown) this.lastInputAt = this.time.now;
     if (!this.aiming) return;
     this.drawAim(pointer);
   }
@@ -564,67 +622,14 @@ export class Play extends Phaser.Scene {
     return v;
   }
 
-  /**
-   * Pencil aim: a dotted line in the flick direction with paper-coloured halos so it reads
-   * on wood too, and a power arc round the pen that turns highlighter yellow at full pull.
-   */
   private drawAim(pointer: Phaser.Input.Pointer) {
-    const g = this.aimGfx;
-    g.clear();
     const me = this.myPiece();
-    const px = me.body.position.x;
-    const py = me.body.position.y;
-    const v = this.pull(pointer);
-    const len = v.length();
-    if (len < 1) return;
-    const k = len / MAX_PULL;
-    const dx = -v.x / len;
-    const dy = -v.y / len;
-    const dir = Math.atan2(dy, dx);
-    // faint line back to the finger
-    g.lineStyle(1.5, GRAPHITE, 0.35);
-    g.beginPath();
-    g.moveTo(px, py);
-    g.lineTo(px + v.x, py + v.y);
-    g.strokePath();
-    // power arc, growing both ways from the flick direction
-    const span = Phaser.Math.DegToRad(20 + 90 * k);
-    const full = k >= 0.98;
-    g.lineStyle(full ? 10 : 7, PAPER, 0.55);
-    g.beginPath();
-    g.arc(px, py, 50, dir - span, dir + span);
-    g.strokePath();
-    if (full) {
-      g.lineStyle(9, HL_EDGE, 0.95);
-      g.beginPath();
-      g.arc(px, py, 50, dir - span, dir + span);
-      g.strokePath();
-      g.lineStyle(6.5, HL, 1);
-    } else {
-      g.lineStyle(4, GRAPHITE, 0.9);
-    }
-    g.beginPath();
-    g.arc(px, py, 50, dir - span, dir + span);
-    g.strokePath();
-    // dotted aim line ahead of the pen, longer with more pull
-    const reach = 34 + len * 1.3;
-    for (let s = 30; s <= reach; s += 9) {
-      const x = px + dx * s;
-      const y = py + dy * s;
-      g.fillStyle(PAPER, 0.6);
-      g.fillCircle(x, y, 4);
-      g.fillStyle(GRAPHITE, 1);
-      g.fillCircle(x, y, 2.4);
-    }
-    const ex = px + dx * (reach + 8);
-    const ey = py + dy * (reach + 8);
-    g.lineStyle(5, PAPER, 0.6);
-    g.strokeCircle(ex, ey, 6);
-    g.lineStyle(2.2, GRAPHITE, 1);
-    g.strokeCircle(ex, ey, 6);
+    this.aimGfx.clear();
+    drawAimLine(this.aimGfx, me.body.position.x, me.body.position.y, this.pull(pointer));
   }
 
   private onUp(pointer: Phaser.Input.Pointer) {
+    this.lastInputAt = this.time.now;
     if (!this.aiming) return;
     this.aiming = false;
     this.aimGfx.clear();
@@ -659,7 +664,8 @@ export class Play extends Phaser.Scene {
     const used = Math.min(3, this.flicksUsed);
     ensureTally(this, used); // normally painted in idle time already
     this.tally.setTexture(tallyKey(used));
-    this.clearHint();
+    tutorialDone();
+    this.clearHint(true);
     this.state = 'moving';
     this.calmFrames = 0;
     this.flickAt = this.time.now;
@@ -669,6 +675,15 @@ export class Play extends Phaser.Scene {
 
   override update(_time: number, delta: number) {
     if (!this.ready) return;
+    // the hand returns after a few idle seconds, until the first flick
+    if (
+      this.tutorial &&
+      !this.tutorial.running &&
+      this.state === 'aim' &&
+      !this.aiming &&
+      this.time.now - this.lastInputAt > TUTORIAL_IDLE_MS
+    )
+      this.tutorial.start();
     for (const p of this.pieces) if (p.onBook) this.syncGfx(p);
     // their clock runs only while you are aiming, never during a flick in flight
     if (this.teacherClock && this.state === 'aim') this.teacherMs += delta;

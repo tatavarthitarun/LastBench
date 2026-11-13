@@ -32,6 +32,10 @@ Seams confirmed 2026-11-12 (all five).
   motion frames. The physics is not slowed. `?prof=1` prints the boot timing table, warns in the console
   when a texture fails to paint (rows starting `FAILED`), and notes which teacher poses
   existed at the moment of a caught flick.
+- `?tutorial=1` always shows the first-flick hand, even after you have flicked before. Without
+  it the hand shows until your first flick, then never again (`lastbench.tutorialDone` in
+  localStorage; if storage is blocked, once per visit). Combine with `?slowmo=4` to look at
+  the frames, and with reduced motion to see the still hand and arrow.
 
 ## Fonts
 - `public/fonts/*.woff2` are cut down to the characters in `src/` (plus a fixed list of money,

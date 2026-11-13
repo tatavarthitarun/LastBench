@@ -57,6 +57,17 @@ ink refill, cap with clip, cone tip, and a soft shadow down-right. Yours blue, r
 - Pen off page: rotates and shrinks off the edge (300 ms), small pencil "plop" doodle on desk.
 - Result: test-paper slip slides up from the bottom (280 ms), held by a paperclip.
 
+## First round help
+- Bottom of the screen, in handwriting with a dark shadow: today's goal naming the actual
+  pieces ("Knock both erasers off the page", 22 px, shrinks to fit) and under it how to flick
+  ("Pull back on your blue pen and let go", 18 px). Both fade (250 ms) after the first flick.
+- A soft ink-blue glow and pencil ring pulse round your pen until the first flick.
+- Until a player's first ever flick: a cartoon hand in the teachers' style (ink outline 2.5,
+  flat neutral skin, white cuff) shows the flick: moves to the pen, presses, pulls back with
+  the real aim drawing, lets go while a faint ghost pen slides off; 3.5 s loop. Display only.
+  Any touch hides it at once; it returns after 4 s idle. Reduced motion: a still hand holding
+  the pull, an arrow for the drag, and the aim it makes.
+
 ## Teacher (replaces the shadow)
 A flat cartoon, ink outline 2.5 px, warm flat fills, big round glasses. Peeks in from the right
 screen edge over the desk. Friendly and comic.
