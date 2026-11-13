@@ -82,8 +82,10 @@ Actions: "Post my result" = handwritten text on a highlighter swipe (the one yel
 ## Feed cover (HTML splash)
 Exercise book wrapped in brown paper, a white name-label sticker with blue border:
 "Name: ____  Class: ____  Subject: Maths", filled in Caveat with "Day 365" and the
-classroom; flag as a small sticker; streak as a gold star sticker; "Open the book" on a
-highlighter swipe.
+classroom; flag as a small sticker; streak as a gold star sticker; one line saying what it is
+("Flick your pen. Knock the others off the page. Don't get caught."); a big "Tap to play" on a
+highlighter swipe with a slow ease-out pulse (none under reduced motion). The whole cover is
+tappable. Once painted and idle it quietly prefetches the game's script, CSS and fonts.
 
 ## Pass criteria
 Nothing clipped at 360 wide; pens readable over everything; one yellow per screen; text ≥ 18 px
