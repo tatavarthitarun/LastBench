@@ -1,9 +1,23 @@
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat.ttf') format('truetype');
+  font-weight: 400 700;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Crimson Pro';
+  src: url('/fonts/CrimsonPro.ttf') format('truetype');
+  font-weight: 200 900;
+  font-display: block;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #6b4226;
+  background-color: #4e2e18;
 }
 
 #app {
