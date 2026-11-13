@@ -1,4 +1,11 @@
 import { mulberry32 } from './rng.ts';
+import {
+  RIVAL_BODY,
+  RIVAL_COUNT,
+  rivalMix,
+  STRIKER,
+  type PieceKind,
+} from './pieces.ts';
 
 export const WORLD_W = 360;
 export const WORLD_H = 640;
@@ -6,7 +13,7 @@ export const WORLD_H = 640;
 export type PieceSpec = {
   id: string;
   owner: 'me' | 'rival';
-  kind: 'pen';
+  kind: PieceKind;
   x: number;
   y: number;
   angle: number;
@@ -22,8 +29,6 @@ export type Level = {
 };
 
 const PAGE = { x: 20, y: 70, w: 320, h: 520 };
-const PEN_W = 68;
-const PEN_H = 10;
 const EDGE_MARGIN = 30;
 const MIN_APART = 70;
 const MAX_TRIES = 500;
@@ -47,7 +52,7 @@ export function makeLevel(day: number): Level {
   const rivals: Pt[] = [];
   const angles: number[] = [];
   let tries = 0;
-  while (rivals.length < 2 && tries < MAX_TRIES) {
+  while (rivals.length < RIVAL_COUNT && tries < MAX_TRIES) {
     tries++;
     // bias rivals toward a side edge so a good hit can push them off
     const side = rng() < 0.5;
@@ -60,7 +65,7 @@ export function makeLevel(day: number): Level {
     rivals.push(p);
     angles.push(rng() * Math.PI);
   }
-  if (rivals.length < 2) {
+  if (rivals.length < RIVAL_COUNT) {
     rivals.length = 0;
     angles.length = 0;
     rivals.push(
@@ -69,6 +74,7 @@ export function makeLevel(day: number): Level {
     );
     angles.push(0.4, 2.2);
   }
+  const mix = rivalMix(day);
 
   const pieces: PieceSpec[] = [
     {
@@ -78,20 +84,21 @@ export function makeLevel(day: number): Level {
       x: mine.x,
       y: mine.y,
       angle: myAngle,
-      w: PEN_W,
-      h: PEN_H,
+      w: STRIKER.w,
+      h: STRIKER.h,
     },
   ];
   rivals.forEach((p, i) => {
+    const kind = mix[i] ?? 'pen';
     pieces.push({
       id: `rival${i + 1}`,
       owner: 'rival',
-      kind: 'pen',
+      kind,
       x: p.x,
       y: p.y,
       angle: angles[i] ?? 0,
-      w: PEN_W,
-      h: PEN_H,
+      w: RIVAL_BODY[kind].w,
+      h: RIVAL_BODY[kind].h,
     });
   });
 

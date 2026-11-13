@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeLevel } from './level.ts';
+import { rivalMix } from './pieces.ts';
 
 const MIN_APART = 70;
 
@@ -42,5 +43,16 @@ await test('365 days: pieces inside the page, two rivals, spacing respected', ()
         );
       }
     }
+  }
+});
+
+await test('rivals follow the daily piece mix', () => {
+  for (let day = 1; day <= 60; day++) {
+    const kinds = makeLevel(day)
+      .pieces.filter((p) => p.owner === 'rival')
+      .map((p) => p.kind);
+    assert.deepEqual(kinds, rivalMix(day), `day ${day}`);
+    const me = makeLevel(day).pieces.find((p) => p.owner === 'me');
+    assert.equal(me?.kind, 'pen', `day ${day}`);
   }
 });
