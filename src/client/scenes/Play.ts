@@ -13,6 +13,7 @@ import type { TodayResponse } from '../../shared/api.ts';
 import { fetchBoard, postResult, postShare } from '../net';
 import { TODAY_KEY } from './Boot';
 import { res, rot2 } from '../art/core.ts';
+import { mark, profReport } from '../prof.ts';
 import { TALLY_BOX } from '../art/desk.ts';
 import {
   BOARD_HITS,
@@ -188,17 +189,26 @@ export class Play extends Phaser.Scene {
       tallyKey(0),
       D.desk
     ).setOrigin(0, 0);
-    this.img(0, 0, 'light-mul', D.light)
+    // the light overlays are baked at 1 px per world unit and stretched
+    this.add
+      .image(0, 0, 'light-mul')
       .setOrigin(0, 0)
+      .setDisplaySize(WORLD_W, WORLD_H)
+      .setDepth(D.light)
       .setBlendMode(Phaser.BlendModes.MULTIPLY);
-    this.img(0, 0, 'light-scr', D.light)
+    this.add
+      .image(0, 0, 'light-scr')
       .setOrigin(0, 0)
+      .setDisplaySize(WORLD_W, WORLD_H)
+      .setDepth(D.light)
       .setBlendMode(Phaser.BlendModes.SCREEN);
 
     for (const spec of this.level.pieces) this.pieces.push(this.makePiece(spec));
     this.aimGfx = this.add.graphics().setDepth(D.aim);
     this.schedule = this.teacherDev.off ? [] : teacherSchedule(this.level.day);
     this.ready = true;
+    mark('playable');
+    profReport();
 
     const slip = slipDev();
     if (slip) {

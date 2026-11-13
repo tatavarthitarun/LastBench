@@ -41,6 +41,7 @@ import {
   type Pt,
   type StrokeOpts,
 } from './core.ts';
+import { timed } from '../prof.ts';
 
 export type PageRect = { x: number; y: number; w: number; h: number };
 
@@ -942,7 +943,7 @@ function book(ctx: Ctx, room: Classroom, page: PageRect): void {
 export function deskCanvas(room: Classroom, page: PageRect): HTMLCanvasElement {
   seedStream(1001);
   const [c, x] = worldCanvas(W, H);
-  x.drawImage(woodCanvas(), 0, 0, W, H);
+  x.drawImage(timed('wood', woodCanvas), 0, 0, W, H);
   // each classroom's desk is a slightly different wood
   x.save();
   x.globalCompositeOperation = 'soft-light';
@@ -950,11 +951,15 @@ export function deskCanvas(room: Classroom, page: PageRect): HTMLCanvasElement {
   x.fillStyle = room.desk;
   x.fillRect(0, 0, W, H);
   x.restore();
-  pencilProp(x);
-  tin(x);
-  book(x, room, page);
-  ruler(x);
-  tape(x, room.place, page.y - 4);
+  timed('props', () => {
+    pencilProp(x);
+    tin(x);
+  });
+  timed('book page', () => book(x, room, page));
+  timed('ruler+tape', () => {
+    ruler(x);
+    tape(x, room.place, page.y - 4);
+  });
   return c;
 }
 
@@ -979,11 +984,21 @@ export function tallyCanvas(used: number): HTMLCanvasElement {
   return c;
 }
 
-/** Window light as two overlays: one multiplies (vignette), one screens (warm glow). */
+/**
+ * Window light as two overlays: one multiplies (vignette), one screens (warm glow).
+ * Pure soft gradients, so they are painted at 1 px per world unit and stretched; at full
+ * render resolution they would cost two whole-screen textures for no visible gain.
+ */
 export function lightCanvases(): { mul: HTMLCanvasElement; scr: HTMLCanvasElement } {
-  const [m, mx] = worldCanvas(W, H);
+  const flat = (): [HTMLCanvasElement, Ctx] => {
+    const c = makeCanvas(W, H);
+    const x = c.getContext('2d');
+    if (!x) throw new Error('2d canvas unavailable');
+    return [c, x];
+  };
+  const [m, mx] = flat();
   lightMultiply(mx);
-  const [s, sx] = worldCanvas(W, H);
+  const [s, sx] = flat();
   lightScreen(sx);
   return { mul: m, scr: s };
 }

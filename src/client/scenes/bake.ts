@@ -4,7 +4,8 @@ import { dayNumber } from '../../shared/day.ts';
 import { makeLevel, type Level } from '../../shared/level.ts';
 import { PIECE_KINDS } from '../../shared/pieces.ts';
 import { pickClassroom, type Classroom } from '../classrooms.ts';
-import { HAND, res } from '../art/core.ts';
+import { HAND, res, TX } from '../art/core.ts';
+import { mark, record, timed } from '../prof.ts';
 import { deskCanvas, lightCanvases, tallyCanvas } from '../art/desk.ts';
 import { pieceCanvas, shadowCanvas } from '../art/pieces.ts';
 import { teacherCanvas, type TeacherMode } from '../art/teacher.ts';
@@ -103,19 +104,25 @@ export async function bakeSession(
   scene: Phaser.Scene,
   s: Session
 ): Promise<void> {
-  addOnce(scene, deskKey(s.room), () => deskCanvas(s.room, s.level.page));
+  if (!scene.textures.exists(deskKey(s.room))) mark('bake start');
+  timed('textures (TX)', TX);
+  addOnce(scene, deskKey(s.room), () => timed('desk total', () => deskCanvas(s.room, s.level.page)));
   if (!scene.textures.exists('light-mul')) {
-    const l = lightCanvases();
+    const l = timed('light', lightCanvases);
     scene.textures.addCanvas('light-mul', l.mul);
     scene.textures.addCanvas('light-scr', l.scr);
   }
-  for (const kind of PIECE_KINDS) {
-    addOnce(scene, pieceKey(kind, true), () => pieceCanvas(kind, true));
-    addOnce(scene, shadowKey(kind, true), () => shadowCanvas(kind, true));
-    addOnce(scene, shadowKey(kind, false), () => shadowCanvas(kind, false));
-  }
-  addOnce(scene, pieceKey('pen', false), () => pieceCanvas('pen', false));
-  for (let i = 0; i <= 3; i++) addOnce(scene, tallyKey(i), () => tallyCanvas(i));
+  timed('pieces+shadows', () => {
+    for (const kind of PIECE_KINDS) {
+      addOnce(scene, pieceKey(kind, true), () => pieceCanvas(kind, true));
+      addOnce(scene, shadowKey(kind, true), () => shadowCanvas(kind, true));
+      addOnce(scene, shadowKey(kind, false), () => shadowCanvas(kind, false));
+    }
+    addOnce(scene, pieceKey('pen', false), () => pieceCanvas('pen', false));
+  });
+  timed('tallies', () => {
+    for (let i = 0; i <= 3; i++) addOnce(scene, tallyKey(i), () => tallyCanvas(i));
+  });
   addOnce(scene, 'dim', () => {
     const c = document.createElement('canvas');
     c.width = c.height = 4;
@@ -127,6 +134,7 @@ export async function bakeSession(
     return c;
   });
   const modes: TeacherMode[] = ['warning', 'over', 'caught'];
+  const tt = performance.now();
   await Promise.all(
     modes.map(async (m) => {
       const key = teacherKey(s.room, m);
@@ -141,6 +149,8 @@ export async function bakeSession(
       }
     })
   );
+  record('teachers', tt);
+  mark('bake end');
 }
 
 /** Plain Phaser text in the handwriting font, crisp at the render resolution. */

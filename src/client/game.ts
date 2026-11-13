@@ -4,17 +4,36 @@ import { WORLD_H, WORLD_W } from '../shared/level.ts';
 import { setRes } from './art/core.ts';
 import { Boot } from './scenes/Boot';
 import { Play } from './scenes/Play';
+import { mark } from './prof.ts';
+
+mark('script start');
 
 /**
  * Render resolution: backing-store pixels per world unit. The world stays 360x640; the
  * canvas is that times the device pixel ratio (and the fit scale), so the procedural art
- * is drawn sharp. Capped to keep texture memory and boot time sane on phones.
+ * is drawn sharp.
+ *
+ * Sized for the largest view this page can be shown at, not the window at boot: on desktop
+ * the game starts in a small expanded frame and can then go fullscreen, so the screen size
+ * counts too. Capped by texture memory (each full-screen texture is 360x640 x R^2 x 4
+ * bytes) and by the 2048 px texture limit some phones still have.
  */
-function renderRes(): number {
+export function renderRes(): number {
   const dpr = window.devicePixelRatio || 1;
-  const fit = Math.min(window.innerWidth / WORLD_W, window.innerHeight / WORLD_H);
-  const r = dpr * (Number.isFinite(fit) && fit > 0 ? fit : 1);
-  return Math.max(1, Math.min(2.5, Math.round(r * 4) / 4));
+  const fitOf = (w: number, h: number) => {
+    const f = Math.min(w / WORLD_W, h / WORLD_H);
+    return Number.isFinite(f) && f > 0 ? f : 0;
+  };
+  const fit = Math.max(
+    fitOf(window.innerWidth, window.innerHeight),
+    fitOf(window.screen?.width ?? 0, window.screen?.height ?? 0),
+    1
+  );
+  const touch =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  // phones: 640 x 3 = 1920 px stays under 2048; desktop GPUs take far bigger textures
+  const cap = touch ? 3 : 3.5;
+  return Math.max(1, Math.min(cap, Math.ceil(dpr * fit * 4) / 4));
 }
 
 const R = renderRes();
